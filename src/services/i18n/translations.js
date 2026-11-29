@@ -72,8 +72,30 @@ export const UI_TRANSLATIONS = {
       errors: {
         randomFailed: 'Could not generate a new Farmer ID.',
         registerFailed: 'Could not register this Farmer ID.',
-        notFound: 'No account found with this Farmer ID.',
+        notFound: 'Verification failed. Please check your Farmer ID, security question, and answer.',
+        verifyFailed: 'Verification failed. Please check your Farmer ID, security question, and answer.',
+        lockedOut: (seconds) =>
+          `Too many incorrect attempts. Please wait ${seconds} seconds before trying again.`,
+        missingAnswer: 'Please choose a security question and enter an answer (minimum 2 characters).',
         saveRegionFailed: 'Could not save your region preference.',
+      },
+      security: {
+        questionLabel: 'Choose a personal security question',
+        loginQuestionLabel: 'Your registered security question',
+        answerLabel: 'Your personal answer',
+        answerPlaceholder: 'e.g. Guntur or Paddy',
+        loginAnswerPlaceholder: 'Enter your registered answer',
+        rememberNote:
+          'Important: Please remember this question and answer. You will need them every time you verify and open your Farmer ID.',
+        localSecurityNote:
+          'Note: Your answer is stored as a salted hash in this browser cache (not a remote server database).',
+        verifyBtn: 'Verify & Open',
+        questions: {
+          village: 'What is your village or hometown name?',
+          first_crop: 'Which crop do you grow most often?',
+          mother_name: "What is your mother's first name?",
+          school: 'What was the name of your first school?',
+        },
       },
     },
 
@@ -297,8 +319,30 @@ export const UI_TRANSLATIONS = {
       errors: {
         randomFailed: 'కొత్త ఐడీ తయారు చేయలేకపోయాము.',
         registerFailed: 'ఐడీ నమోదు చేయలేకపోయాము.',
-        notFound: 'ఈ ఐడీతో ఖాతా కనిపించలేదు.',
+        notFound: 'నిర్ధారణ విఫలమైంది. దయచేసి మీ రైతు ఐడీ, భద్రతా ప్రశ్న మరియు సమాధానాన్ని సరిచూసుకోండి.',
+        verifyFailed: 'నిర్ధారణ విఫలమైంది. దయచేసి మీ రైతు ఐడీ, భద్రతా ప్రశ్న మరియు సమాధానాన్ని సరిచూసుకోండి.',
+        lockedOut: (seconds) =>
+          `ఎక్కువసార్లు తప్పు సమాధానం ఇచ్చారు. దయచేసి ${seconds} సెకన్లు వేచి ఉండి మళ్లీ ప్రయత్నించండి.`,
+        missingAnswer: 'దయచేసి భద్రతా ప్రశ్నను ఎంచుకుని, కనీసం 2 అక్షరాల సమాధానం రాయండి.',
         saveRegionFailed: 'ప్రాంతం వివరాలు సేవ్ చేయలేకపోయాము.',
+      },
+      security: {
+        questionLabel: 'మీ భద్రతా ప్రశ్నను ఎంచుకోండి',
+        loginQuestionLabel: 'మీరు ఎంచుకున్న భద్రతా ప్రశ్న',
+        answerLabel: 'మీ వ్యక్తిగత సమాధానం',
+        answerPlaceholder: 'ఉదా: గుంటూరు లేదా వరి',
+        loginAnswerPlaceholder: 'మీరు ఇచ్చిన సమాధానం రాయండి',
+        rememberNote:
+          'ముఖ్య గమనిక: మీరు ఇచ్చిన ప్రశ్న మరియు సమాధానాన్ని తప్పకుండా గుర్తుంచుకోండి. తర్వాత ఖాతా తెరవాలంటే ఇవి అవసరం.',
+        localSecurityNote:
+          'గమనిక: మీ సమాధానం సాధారణ అక్షరాల్లో కాకుండా సురక్షిత హాష్‌గా ఇదే బ్రౌజర్‌లో భద్రపరచబడుతుంది.',
+        verifyBtn: 'నిర్ధారించి తెరవండి',
+        questions: {
+          village: 'మీ గ్రామం లేదా ఊరి పేరు ఏమిటి?',
+          first_crop: 'మీరు ఎక్కువగా వేసే పంట ఏది?',
+          mother_name: 'మీ అమ్మగారి పేరు ఏమిటి?',
+          school: 'మీ మొదటి పాఠశాల పేరు ఏమిటి?',
+        },
       },
     },
 
@@ -521,8 +565,30 @@ export const UI_TRANSLATIONS = {
       errors: {
         randomFailed: 'புதிய எண் உருவாக்க முடியவில்லை.',
         registerFailed: 'இந்த எண்ணைப் பதிவு செய்ய முடியவில்லை.',
-        notFound: 'இந்த எண்ணுடன் கணக்கு இல்லை.',
+        notFound: 'சரிபார்ப்பு தோல்வியடைந்தது. விவசாயி எண், பாதுகாப்பு கேள்வி மற்றும் பதிலைச் சரிபார்க்கவும்.',
+        verifyFailed: 'சரிபார்ப்பு தோல்வியடைந்தது. விவசாயி எண், பாதுகாப்பு கேள்வி மற்றும் பதிலைச் சரிபார்க்கவும்.',
+        lockedOut: (seconds) =>
+          `பலமுறை தவறான பதில் அளிக்கப்பட்டது. தயவுசெய்து ${seconds} வினாடிகள் கழித்து முயற்சிக்கவும்.`,
+        missingAnswer: 'தயவுசெய்து பாதுகாப்பு கேள்வியைத் தேர்ந்தெடுத்து குறைந்தது 2 எழுத்துகள் பதில் எழுதவும்.',
         saveRegionFailed: 'பகுதி விவரத்தை சேமிக்க முடியவில்லை.',
+      },
+      security: {
+        questionLabel: 'உங்கள் பாதுகாப்பு கேள்வியைத் தேர்ந்தெடுக்கவும்',
+        loginQuestionLabel: 'பதிவு செய்த பாதுகாப்பு கேள்வி',
+        answerLabel: 'உங்கள் தனிப்பட்ட பதில்',
+        answerPlaceholder: 'உ-ம்: தஞ்சாவூர் அல்லது நெல்',
+        loginAnswerPlaceholder: 'உங்கள் பதிலை உள்ளிடவும்',
+        rememberNote:
+          'முக்கியம்: இந்தக் கேள்வியையும் பதிலையும் நினைவில் கொள்ளுங்கள். மீண்டும் கணக்கைத் திறக்க இது தேவைப்படும்.',
+        localSecurityNote:
+          'குறிப்பு: உங்கள் பதில் நேரடி உரையாக அல்லாமல், பாதுகாப்பான ஹாஷ் வடிவில் இந்த உலாவியில் சேமிக்கப்படுகிறது.',
+        verifyBtn: 'சரிபார்த்து திற',
+        questions: {
+          village: 'உங்கள் கிராமம் அல்லது ஊரின் பெயர் என்ன?',
+          first_crop: 'நீங்கள் அதிகம் பயிரிடும் பயிர் எது?',
+          mother_name: 'உங்கள் அம்மாவின் பெயர் என்ன?',
+          school: 'நீங்கள் படித்த முதல் பள்ளியின் பெயர் என்ன?',
+        },
       },
     },
 
@@ -746,8 +812,30 @@ export const UI_TRANSLATIONS = {
       errors: {
         randomFailed: 'ಹೊಸ ಐಡಿ ರಚಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.',
         registerFailed: 'ಈ ಐಡಿ ನೋಂದಾಯಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.',
-        notFound: 'ಈ ಐಡಿಯ ಖಾತೆ ಕಾಣಲಿಲ್ಲ.',
+        notFound: 'ಪರಿಶೀಲನೆ ವಿಫಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ರೈತ ಐಡಿ, ಭದ್ರತಾ ಪ್ರಶ್ನೆ ಮತ್ತು ಉತ್ತರವನ್ನು ಪರಿಶೀಲಿಸಿ.',
+        verifyFailed: 'ಪರಿಶೀಲನೆ ವಿಫಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ರೈತ ಐಡಿ, ಭದ್ರತಾ ಪ್ರಶ್ನೆ ಮತ್ತು ಉತ್ತರವನ್ನು ಪರಿಶೀಲಿಸಿ.',
+        lockedOut: (seconds) =>
+          `ಹಲವು ಬಾರಿ ತಪ್ಪು ಉತ್ತರ ನೀಡಲಾಗಿದೆ. ದಯವಿಟ್ಟು ${seconds} ಸೆಕೆಂಡುಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.`,
+        missingAnswer: 'ದಯವಿಟ್ಟು ಭದ್ರತಾ ಪ್ರಶ್ನೆಯನ್ನು ಆರಿಸಿ ಕನಿಷ್ಠ 2 ಅಕ್ಷರಗಳ ಉತ್ತರ ನೀಡಿ.',
         saveRegionFailed: 'ಪ್ರದೇಶ ವಿವರ ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.',
+      },
+      security: {
+        questionLabel: 'ನಿಮ್ಮ ಭದ್ರತಾ ಪ್ರಶ್ನೆಯನ್ನು ಆರಿಸಿ',
+        loginQuestionLabel: 'ನೋಂದಾಯಿಸಿದ ಭದ್ರತಾ ಪ್ರಶ್ನೆ',
+        answerLabel: 'ನಿಮ್ಮ ವೈಯಕ್ತಿಕ ಉತ್ತರ',
+        answerPlaceholder: 'ಉದಾ: ಮಂಡ್ಯ ಅಥವಾ ಭತ್ತ',
+        loginAnswerPlaceholder: 'ನಿಮ್ಮ ಉತ್ತರವನ್ನು ನಮೂದಿಸಿ',
+        rememberNote:
+          'ಮುಖ್ಯ ಸೂಚನೆ: ಈ ಪ್ರಶ್ನೆ ಮತ್ತು ಉತ್ತರವನ್ನು ದಯವಿಟ್ಟು ನೆನಪಿಡಿ. ಮುಂದೆ ಖಾತೆ ತೆರೆಯಲು ಇವು ಬೇಕಾಗುತ್ತವೆ.',
+        localSecurityNote:
+          'ಗಮನಿಸಿ: ನಿಮ್ಮ ಉತ್ತರವು ನೇರ ಪಠ್ಯವಾಗಿರದೆ ಸುರಕ್ಷಿತ ಹ್ಯಾಶ್ ರೂಪದಲ್ಲಿ ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತದೆ.',
+        verifyBtn: 'ಪರಿಶೀಲಿಸಿ ತೆರೆಯಿರಿ',
+        questions: {
+          village: 'ನಿಮ್ಮ ಗ್ರಾಮ ಅಥವಾ ಊರಿನ ಹೆಸರೇನು?',
+          first_crop: 'ನೀವು ಹೆಚ್ಚು ಬೆಳೆಯುವ ಬೆಳೆ ಯಾವುದು?',
+          mother_name: 'ನಿಮ್ಮ ತಾಯಿಯ ಹೆಸರೇನು?',
+          school: 'ನಿಮ್ಮ ಮೊದಲ ಶಾಲೆಯ ಹೆಸರೇನು?',
+        },
       },
     },
 
@@ -971,8 +1059,30 @@ export const UI_TRANSLATIONS = {
       errors: {
         randomFailed: 'പുതിയ ഐഡി ഉണ്ടാക്കാനായില്ല.',
         registerFailed: 'ഈ ഐഡി രജിസ്റ്റർ ചെയ്യാനായില്ല.',
-        notFound: 'ഈ ഐഡിയിൽ വിവരങ്ങൾ കണ്ടില്ല.',
+        notFound: 'പരിശോധന പരാജയപ്പെട്ടു. നിങ്ങളുടെ കർഷക ഐഡി, സുരക്ഷാ ചോദ്യം, ഉത്തരം എന്നിവ പരിശോധിക്കുക.',
+        verifyFailed: 'പരിശോധന പരാജയപ്പെട്ടു. നിങ്ങളുടെ കർഷക ഐഡി, സുരക്ഷാ ചോദ്യം, ഉത്തരം എന്നിവ പരിശോധിക്കുക.',
+        lockedOut: (seconds) =>
+          `നിരവധി തവണ തെറ്റായ ഉത്തരം നൽകിയിരിക്കുന്നു. ദയവായി ${seconds} സെക്കൻഡ് കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക.`,
+        missingAnswer: 'ദയവായി ഒരു സുരക്ഷാ ചോദ്യം തിരഞ്ഞെടുത്ത് കുറഞ്ഞത് 2 അക്ഷരങ്ങളുള്ള ഉത്തരം നൽകുക.',
         saveRegionFailed: 'പ്രദേശ വിവരം സേവ് ചെയ്യാനായില്ല.',
+      },
+      security: {
+        questionLabel: 'നിങ്ങളുടെ സുരക്ഷാ ചോദ്യം തിരഞ്ഞെടുക്കുക',
+        loginQuestionLabel: 'രജിസ്റ്റർ ചെയ്ത സുരക്ഷാ ചോദ്യം',
+        answerLabel: 'നിങ്ങളുടെ ഉത്തരം',
+        answerPlaceholder: 'ഉദാ: പാലക്കാട് അല്ലെങ്കിൽ നെല്ല്',
+        loginAnswerPlaceholder: 'നിങ്ങളുടെ ഉത്തരം നൽകുക',
+        rememberNote:
+          'പ്രധാനം: ഈ ചോദ്യവും ഉത്തരവും ഓർത്തുവെക്കുക. അടുത്ത തവണ കർഷക ഐഡി തുറക്കാൻ ഇത് ആവശ്യമാണ്.',
+        localSecurityNote:
+          'ശ്രദ്ധിക്കുക: നിങ്ങളുടെ ഉത്തരം സാധാരണ ടെക്സ്റ്റായിട്ടല്ല, സുരക്ഷിത ഹാഷ് രൂപത്തിലാണ് ഈ ബ്രൗസറിൽ സൂക്ഷിക്കുന്നത്.',
+        verifyBtn: 'പരിശോധിച്ച് തുറക്കുക',
+        questions: {
+          village: 'നിങ്ങളുടെ ഗ്രാമത്തിന്റെയോ നാടിന്റെയോ പേരെന്താണ്?',
+          first_crop: 'നിങ്ങൾ പ്രധാനമായും കൃഷി ചെയ്യുന്ന വിള ഏതാണ്?',
+          mother_name: 'നിങ്ങളുടെ അമ്മയുടെ പേരെന്താണ്?',
+          school: 'നിങ്ങൾ പഠിച്ച ആദ്യത്തെ സ്കൂളിന്റെ പേരെന്താണ്?',
+        },
       },
     },
 

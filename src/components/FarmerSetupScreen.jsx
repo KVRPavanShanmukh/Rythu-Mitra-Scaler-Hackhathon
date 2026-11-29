@@ -1,14 +1,21 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Hash,
   KeyRound,
   Loader2,
+  Lock,
   MapPin,
+  ShieldCheck,
   Sparkles,
   Sprout,
 } from 'lucide-react';
+import {
+  isValidSecurityAnswer,
+  SECURITY_QUESTIONS,
+} from '../services/farmerSecurity';
 import { getRegionsForLanguage } from '../services/i18n/regionalVocabulary';
 import { getTranslations } from '../services/i18n/translations';
 import { LanguageSelector } from './LanguageSelector';
@@ -33,19 +40,41 @@ export function FarmerSetupScreen({
   onSelectRegion,
 }) {
   const [customId, setCustomId] = useState('');
+  const [regQuestionId, setRegQuestionId] = useState(SECURITY_QUESTIONS[0].id);
+  const [regAnswer, setRegAnswer] = useState('');
+
   const [existingId, setExistingId] = useState('');
+  const [loginQuestionId, setLoginQuestionId] = useState(SECURITY_QUESTIONS[0].id);
+  const [loginAnswer, setLoginAnswer] = useState('');
 
   const t = getTranslations(languageId);
   const regions = getRegionsForLanguage(languageId);
+  const isRegAnswerValid = isValidSecurityAnswer(regAnswer);
+  const isLoginAnswerValid = isValidSecurityAnswer(loginAnswer);
+
+  const handleRandomSubmit = () => {
+    onRegisterRandom({
+      securityQuestionId: regQuestionId,
+      securityAnswer: regAnswer,
+    });
+  };
 
   const handleCustomSubmit = (e) => {
     e.preventDefault();
-    onRegisterCustom(customId);
+    onRegisterCustom({
+      customId,
+      securityQuestionId: regQuestionId,
+      securityAnswer: regAnswer,
+    });
   };
 
   const handleExistingSubmit = (e) => {
     e.preventDefault();
-    onLookupExisting(existingId);
+    onLookupExisting({
+      farmerId: existingId,
+      securityQuestionId: loginQuestionId,
+      securityAnswer: loginAnswer,
+    });
   };
 
   return (
@@ -65,7 +94,6 @@ export function FarmerSetupScreen({
           </span>
         </div>
 
-        {/* Clean Multilingual Selector & Optional Location Suggestion */}
         <div className="mt-6 rounded-3xl border border-[#DFEDE2] bg-[#F7FBF8] p-4 sm:p-5">
           <h2 className="text-center text-sm font-bold text-[#13301E] sm:text-base">
             {t.setup.chooseLangHeading}
@@ -97,6 +125,7 @@ export function FarmerSetupScreen({
 
         {step === 'id' ? (
           <div className="mt-6 space-y-5">
+            {/* New Farmer Registration with Security Question & Answer */}
             <div className="rounded-3xl border-2 border-[#CBE2CF] bg-[#F7FBF8] p-5">
               <h2 className="flex items-center gap-2 text-lg font-bold text-[#13301E]">
                 <Sparkles className="h-5 w-5 text-[#1B7A3E]" aria-hidden="true" />
@@ -106,11 +135,62 @@ export function FarmerSetupScreen({
                 {t.setup.newFarmerDesc}
               </p>
 
+              <div className="mt-4 space-y-3 rounded-2xl border border-[#DFEDE2] bg-white p-4">
+                <div>
+                  <label
+                    htmlFor="reg-security-question"
+                    className="flex items-center gap-1.5 text-xs font-bold text-[#145E2F]"
+                  >
+                    <ShieldCheck className="h-4 w-4 text-[#1B7A3E]" aria-hidden="true" />
+                    <span>{t.setup.security.questionLabel}</span>
+                  </label>
+                  <select
+                    id="reg-security-question"
+                    value={regQuestionId}
+                    onChange={(e) => setRegQuestionId(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3 py-2.5 text-sm font-semibold text-[#13301E] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
+                  >
+                    {SECURITY_QUESTIONS.map((q) => (
+                      <option key={q.id} value={q.id}>
+                        {t.setup.security.questions[q.id]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="reg-security-answer"
+                    className="block text-xs font-bold text-[#145E2F]"
+                  >
+                    {t.setup.security.answerLabel}
+                  </label>
+                  <input
+                    id="reg-security-answer"
+                    type="text"
+                    autoComplete="off"
+                    value={regAnswer}
+                    onChange={(e) => setRegAnswer(e.target.value)}
+                    placeholder={t.setup.security.answerPlaceholder}
+                    className="mt-1.5 w-full rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3.5 py-2.5 text-sm font-medium text-[#13301E] placeholder:text-[#6B8574] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-semibold text-[#92400E]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{t.setup.security.rememberNote}</span>
+                </div>
+
+                <p className="text-[11px] text-[#4B6855]">
+                  {t.setup.security.localSecurityNote}
+                </p>
+              </div>
+
               <button
                 type="button"
-                disabled={isBusy}
-                onClick={onRegisterRandom}
-                className="mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1B7A3E] px-5 py-3 text-base font-bold text-white shadow-sm transition hover:bg-[#145E2F] active:scale-[0.99] disabled:opacity-60"
+                disabled={isBusy || !isRegAnswerValid}
+                onClick={handleRandomSubmit}
+                className="mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1B7A3E] px-5 py-3 text-base font-bold text-white shadow-sm transition hover:bg-[#145E2F] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isBusy ? (
                   <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
@@ -142,8 +222,8 @@ export function FarmerSetupScreen({
                   />
                   <button
                     type="submit"
-                    disabled={isBusy || customId.length < 5}
-                    className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-[#1B7A3E] bg-white px-4 py-2 text-sm font-bold text-[#145E2F] transition hover:bg-[#E8F5EC] disabled:opacity-45"
+                    disabled={isBusy || customId.length < 5 || !isRegAnswerValid}
+                    className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-[#1B7A3E] bg-white px-4 py-2 text-sm font-bold text-[#145E2F] transition hover:bg-[#E8F5EC] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <span>{t.setup.createBtn}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -152,15 +232,17 @@ export function FarmerSetupScreen({
               </form>
             </div>
 
+            {/* Returning Farmer Verification (Farmer ID + Registered Security Question + Answer) */}
             <form
               onSubmit={handleExistingSubmit}
-              className="rounded-3xl border border-[#D7E8DA] bg-white p-5"
+              className="space-y-3 rounded-3xl border border-[#D7E8DA] bg-white p-5"
             >
               <h2 className="flex items-center gap-2 text-base font-bold text-[#13301E]">
                 <KeyRound className="h-5 w-5 text-[#1B7A3E]" aria-hidden="true" />
                 <span>{t.setup.existingTitle}</span>
               </h2>
-              <div className="mt-3 flex gap-2">
+
+              <div>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -171,15 +253,57 @@ export function FarmerSetupScreen({
                   }
                   placeholder={t.setup.existingPlaceholder}
                   aria-label={t.setup.existingTitle}
-                  className="min-w-0 flex-1 rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3.5 py-2.5 text-base font-bold tracking-widest text-[#13301E] placeholder:font-normal placeholder:tracking-normal focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3.5 py-2.5 text-base font-bold tracking-widest text-[#13301E] placeholder:font-normal placeholder:tracking-normal focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
                 />
-                <button
-                  type="submit"
-                  disabled={isBusy || existingId.length < 5}
-                  className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-[#145E2F] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#0F4824] disabled:opacity-45"
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-security-question"
+                  className="block text-xs font-bold text-[#4B6855]"
                 >
-                  <span>{t.setup.openBtn}</span>
-                </button>
+                  {t.setup.security.loginQuestionLabel}
+                </label>
+                <select
+                  id="login-security-question"
+                  value={loginQuestionId}
+                  onChange={(e) => setLoginQuestionId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3 py-2.5 text-sm font-semibold text-[#13301E] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
+                >
+                  {SECURITY_QUESTIONS.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {t.setup.security.questions[q.id]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-security-answer"
+                  className="block text-xs font-bold text-[#4B6855]"
+                >
+                  {t.setup.security.answerLabel}
+                </label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    id="login-security-answer"
+                    type="text"
+                    autoComplete="off"
+                    value={loginAnswer}
+                    onChange={(e) => setLoginAnswer(e.target.value)}
+                    placeholder={t.setup.security.loginAnswerPlaceholder}
+                    className="min-w-0 flex-1 rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3.5 py-2.5 text-sm font-medium text-[#13301E] placeholder:text-[#6B8574] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isBusy || existingId.length < 5 || !isLoginAnswerValid}
+                    className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-[#145E2F] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#0F4824] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t.setup.security.verifyBtn}</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>

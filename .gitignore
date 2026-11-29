@@ -13,10 +13,10 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Environment variables
+# Environment variables (keep template .env.example tracked)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Editor and OS files
 .vscode/*

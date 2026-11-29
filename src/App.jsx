@@ -11,8 +11,11 @@ import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import { useTextToSpeech } from './hooks/useTextToSpeech';
 import { getAgriculturalAdviceWithMeta } from './services/agriAssistant';
 import {
+  authenticateFarmer,
   fetchFarmerById,
   getSavedFarmerId,
+  getSavedSessionToken,
+  logoutFarmerSession,
   registerFarmer,
   setSavedFarmerId,
   updateFarmerProfile,
@@ -40,7 +43,7 @@ function createId(prefix) {
 }
 
 function isVoiceTestUrl() {
-  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+  if (typeof window === 'undefined') return false;
   return (
     window.location.hash === '#/voice-test' ||
     new URLSearchParams(window.location.search).get('voice-test') === '1'
@@ -81,6 +84,7 @@ export function App() {
   historyRef.current = historyItems;
   const farmerRef = useRef(farmer);
   farmerRef.current = farmer;
+  const sessionTokenRef = useRef('');
   const languageIdRef = useRef(languageId);
   languageIdRef.current = languageId;
   const regionIdRef = useRef(regionId);
@@ -132,18 +136,21 @@ export function App() {
 
   const syncToDatabase = useCallback((farmerId, updates) => {
     if (!farmerId) return;
-    updateFarmerProfile(farmerId, updates).catch(() => {
+    updateFarmerProfile(farmerId, updates, {
+      sessionToken: sessionTokenRef.current,
+    }).catch(() => {
       // Keep UI responsive
     });
   }, []);
 
-  // Explicitly restore Farmer ID & saved history/notes without altering chosen language silently
+  // Restore active verified session across page reload without exposing unauthenticated accounts
   useEffect(() => {
     let cancelled = false;
 
     async function bootstrap() {
       const savedId = getSavedFarmerId();
-      if (!savedId) {
+      const savedToken = savedId ? getSavedSessionToken(savedId) : '';
+      if (!savedId || !savedToken) {
         if (!cancelled) {
           setSetupStep('id');
           setIsBootstrapping(false);
@@ -152,8 +159,11 @@ export function App() {
       }
 
       try {
-        const loadedFarmer = await fetchFarmerById(savedId);
+        const loadedFarmer = await fetchFarmerById(savedId, {
+          sessionToken: savedToken,
+        });
         if (cancelled) return;
+        sessionTokenRef.current = savedToken;
 
         const normalizedHistory = Array.isArray(loadedFarmer.history)
           ? loadedFarmer.history.map(normalizeConversationRecord).filter(Boolean)
@@ -177,6 +187,7 @@ export function App() {
         setSetupStep(loadedFarmer.slangId ? 'ready' : 'region');
       } catch {
         if (!cancelled) {
+          sessionTokenRef.current = '';
           setSavedFarmerId('');
           setSetupStep('id');
         }
@@ -211,13 +222,17 @@ export function App() {
 
       // Update farmer's active region preference cleanly WITHOUT altering Farmer ID, history, or notes
       if (farmerRef.current?.id) {
-        updateFarmerProfile(farmerRef.current.id, {
-          languageId: saved.languageId,
-          stateId: regionMeta.stateId,
-          stateLabel: regionMeta.stateLabel,
-          slangId: regionMeta.regionId,
-          slangLabel: regionMeta.shortLabel || regionMeta.label,
-        })
+        updateFarmerProfile(
+          farmerRef.current.id,
+          {
+            languageId: saved.languageId,
+            stateId: regionMeta.stateId,
+            stateLabel: regionMeta.stateLabel,
+            slangId: regionMeta.regionId,
+            slangLabel: regionMeta.shortLabel || regionMeta.label,
+          },
+          { sessionToken: sessionTokenRef.current }
+        )
           .then((updated) => setFarmer(updated))
           .catch(() => {});
       }
@@ -249,37 +264,66 @@ export function App() {
     saveLanguagePreferences({ suggestionDismissed: true });
   }, []);
 
-  const handleRegisterRandom = useCallback(async () => {
-    setSetupError(null);
-    setReassignedFromId(null);
-    setIsSetupBusy(true);
-    try {
-      const { farmer: created } = await registerFarmer({
-        languageId: languageIdRef.current,
-      });
-      setSavedFarmerId(created.id);
-      setFarmer(created);
-      setHistoryItems([]);
-      setNotes([]);
-      setActiveConversationId('');
-      setSetupStep('region');
-    } catch (err) {
-      setSetupError(err?.message || t.setup.errors.randomFailed);
-    } finally {
-      setIsSetupBusy(false);
-    }
-  }, [t]);
+  const mapSetupAuthError = useCallback(
+    (err, fallbackMsg) => {
+      if (err?.code === 'LOCKED_OUT') {
+        return t.setup.errors.lockedOut(err.remainingSeconds || 120);
+      }
+      if (
+        err?.code === 'MISSING_SECURITY_QUESTION' ||
+        err?.code === 'INVALID_SECURITY_ANSWER'
+      ) {
+        return t.setup.errors.missingAnswer;
+      }
+      if (err?.code === 'AUTH_FAILED') {
+        return t.setup.errors.verifyFailed;
+      }
+      return err?.message || fallbackMsg;
+    },
+    [t]
+  );
 
-  const handleRegisterCustom = useCallback(
-    async (customId) => {
+  const handleRegisterRandom = useCallback(
+    async ({ securityQuestionId, securityAnswer } = {}) => {
       setSetupError(null);
       setReassignedFromId(null);
       setIsSetupBusy(true);
       try {
-        const { farmer: created, reassignedFrom } = await registerFarmer({
-          customId,
+        const { farmer: created, sessionToken } = await registerFarmer({
+          securityQuestionId,
+          securityAnswer,
           languageId: languageIdRef.current,
         });
+        sessionTokenRef.current = sessionToken;
+        setSavedFarmerId(created.id);
+        setFarmer(created);
+        setHistoryItems([]);
+        setNotes([]);
+        setActiveConversationId('');
+        setSetupStep('region');
+      } catch (err) {
+        setSetupError(mapSetupAuthError(err, t.setup.errors.randomFailed));
+      } finally {
+        setIsSetupBusy(false);
+      }
+    },
+    [mapSetupAuthError, t]
+  );
+
+  const handleRegisterCustom = useCallback(
+    async ({ customId, securityQuestionId, securityAnswer } = {}) => {
+      setSetupError(null);
+      setReassignedFromId(null);
+      setIsSetupBusy(true);
+      try {
+        const { farmer: created, sessionToken, reassignedFrom } =
+          await registerFarmer({
+            customId,
+            securityQuestionId,
+            securityAnswer,
+            languageId: languageIdRef.current,
+          });
+        sessionTokenRef.current = sessionToken;
         setSavedFarmerId(created.id);
         setFarmer(created);
         setReassignedFromId(reassignedFrom);
@@ -288,20 +332,25 @@ export function App() {
         setActiveConversationId('');
         setSetupStep('region');
       } catch (err) {
-        setSetupError(err?.message || t.setup.errors.registerFailed);
+        setSetupError(mapSetupAuthError(err, t.setup.errors.registerFailed));
       } finally {
         setIsSetupBusy(false);
       }
     },
-    [t]
+    [mapSetupAuthError, t]
   );
 
   const handleLookupExisting = useCallback(
-    async (existingId) => {
+    async ({ farmerId, securityQuestionId, securityAnswer } = {}) => {
       setSetupError(null);
       setIsSetupBusy(true);
       try {
-        const loaded = await fetchFarmerById(existingId.trim());
+        const { farmer: loaded, sessionToken } = await authenticateFarmer({
+          farmerId: (farmerId || '').trim(),
+          securityQuestionId,
+          securityAnswer,
+        });
+        sessionTokenRef.current = sessionToken;
         const normalizedHistory = Array.isArray(loaded.history)
           ? loaded.history.map(normalizeConversationRecord).filter(Boolean)
           : [];
@@ -318,12 +367,12 @@ export function App() {
         );
         setSetupStep(loaded.slangId ? 'ready' : 'region');
       } catch (err) {
-        setSetupError(err?.message || t.setup.errors.notFound);
+        setSetupError(mapSetupAuthError(err, t.setup.errors.verifyFailed));
       } finally {
         setIsSetupBusy(false);
       }
     },
-    [t]
+    [mapSetupAuthError, t]
   );
 
   const handleSelectRegion = useCallback(
@@ -339,13 +388,17 @@ export function App() {
         });
         setRegionId(slangId);
 
-        const updated = await updateFarmerProfile(farmerRef.current.id, {
-          languageId: currentLang,
-          stateId,
-          stateLabel,
-          slangId,
-          slangLabel,
-        });
+        const updated = await updateFarmerProfile(
+          farmerRef.current.id,
+          {
+            languageId: currentLang,
+            stateId,
+            stateLabel,
+            slangId,
+            slangLabel,
+          },
+          { sessionToken: sessionTokenRef.current }
+        );
         setFarmer(updated);
         setReassignedFromId(null);
         setSetupStep('ready');
@@ -359,6 +412,9 @@ export function App() {
   );
 
   const handleSwitchFarmer = useCallback(() => {
+    const activeId = farmerRef.current?.id;
+    logoutFarmerSession(activeId).catch(() => {});
+    sessionTokenRef.current = '';
     stopListening();
     stopSpeaking();
     clearMicError();
@@ -698,7 +754,7 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!import.meta.env.DEV || typeof window === 'undefined') return undefined;
+    if (typeof window === 'undefined') return undefined;
     const onHashChange = () => setShowVoiceTest(isVoiceTestUrl());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -740,7 +796,7 @@ export function App() {
     </button>
   ) : null;
 
-  if (import.meta.env.DEV && showVoiceTest) {
+  if (showVoiceTest) {
     return <VoiceTestingView onBack={closeDevVoiceTest} />;
   }
 

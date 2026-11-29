@@ -426,7 +426,12 @@ test('18. Neural TTS voice registry & providers use exact requested primary voic
 
 test('19-20. Switching languages preserves Farmer ID, saved Notes, History, and original conversation language', async () => {
   globalThis.localStorage.clear();
-  const { farmer } = await registerFarmer({ customId: '54321', languageId: 'te' });
+  const { farmer, sessionToken } = await registerFarmer({
+    customId: '54321',
+    securityQuestionId: 'village',
+    securityAnswer: 'Guntur',
+    languageId: 'te',
+  });
   const convRecord = {
     id: 'conv-te-1',
     languageId: 'te',
@@ -453,28 +458,40 @@ test('19-20. Switching languages preserves Farmer ID, saved Notes, History, and 
     createdAt: new Date().toISOString(),
   };
 
-  await updateFarmerProfile(farmer.id, {
-    history: [convRecord],
-    notes: [noteRecord],
-    slangId: 'coastal',
-    slangLabel: 'కోస్తా ఆంధ్ర',
-  });
+  await updateFarmerProfile(
+    farmer.id,
+    {
+      history: [convRecord],
+      notes: [noteRecord],
+      slangId: 'coastal',
+      slangLabel: 'కోస్తా ఆంధ్ర',
+    },
+    { sessionToken }
+  );
 
   // Switch user UI languages multiple times
   saveLanguagePreferences({ languageId: 'ta', regionId: 'kongu' });
-  await updateFarmerProfile(farmer.id, {
-    languageId: 'ta',
-    slangId: 'kongu',
-    slangLabel: 'கொங்கு',
-  });
+  await updateFarmerProfile(
+    farmer.id,
+    {
+      languageId: 'ta',
+      slangId: 'kongu',
+      slangLabel: 'கொங்கு',
+    },
+    { sessionToken }
+  );
   saveLanguagePreferences({ languageId: 'ml', regionId: 'malabar' });
-  await updateFarmerProfile(farmer.id, {
-    languageId: 'ml',
-    slangId: 'malabar',
-    slangLabel: 'മലബാർ',
-  });
+  await updateFarmerProfile(
+    farmer.id,
+    {
+      languageId: 'ml',
+      slangId: 'malabar',
+      slangLabel: 'മലബാർ',
+    },
+    { sessionToken }
+  );
 
-  const fetched = await fetchFarmerById('54321');
+  const fetched = await fetchFarmerById('54321', { sessionToken });
   assert.equal(fetched.id, '54321');
   assert.equal(fetched.history.length, 1);
   assert.equal(fetched.notes.length, 1);
@@ -800,5 +817,255 @@ test('Phase 5 Voice Lock Consistency: multi-sentence coordinator keeps one voice
   } finally {
     URL.createObjectURL = originalCreateObjUrl;
     URL.revokeObjectURL = originalRevokeObjUrl;
+  }
+});
+
+test('Farmer Authentication & Security: salted hashing, normalization, lockout, non-leaking errors, and cross-farmer isolation', async () => {
+  const {
+    authenticateFarmer,
+    logoutFarmerSession,
+  } = await import('../src/services/farmerApi.js');
+  const { MAX_AUTH_ATTEMPTS } = await import('../src/services/farmerSecurity.js');
+
+  globalThis.localStorage.clear();
+
+  // 1. Registration requires security question & valid answer, hashes answer with salt (no plaintext)
+  await assert.rejects(
+    () =>
+      registerFarmer({
+        customId: '11111',
+        securityQuestionId: 'village',
+        securityAnswer: 'a',
+      }),
+    /at least 2 characters/
+  );
+
+  const regA = await registerFarmer({
+    customId: '11111',
+    securityQuestionId: 'village',
+    securityAnswer: '  Tenali   Rural ',
+    languageId: 'te',
+  });
+  assert.equal(regA.farmer.id, '11111');
+  assert.equal(regA.farmer.hasSecurityQuestion, true);
+  assert.equal(regA.farmer.security, undefined);
+  assert.equal(regA.farmer.hashHex, undefined);
+
+  const rawCache = globalThis.localStorage.getItem('rythu_mitra_farmers_cache_v1');
+  assert.equal(rawCache.toLowerCase().includes('tenali'), false);
+  const parsedCache = JSON.parse(rawCache);
+  assert.equal(parsedCache['11111'].security.algorithm, 'PBKDF2-SHA256');
+  assert.ok(parsedCache['11111'].security.saltHex.length === 32);
+  assert.ok(parsedCache['11111'].security.hashHex.length === 64);
+
+  // 2. Duplicate custom Farmer ID automatically assigns a unique random ID
+  const regB = await registerFarmer({
+    customId: '11111',
+    securityQuestionId: 'first_crop',
+    securityAnswer: 'Paddy',
+    languageId: 'en',
+  });
+  assert.notEqual(regB.farmer.id, '11111');
+  assert.equal(regB.reassignedFrom, '11111');
+
+  // 3. Farmer A & Farmer B data isolation: Farmer A cannot read or mutate Farmer B's profile
+  await updateFarmerProfile(
+    regB.farmer.id,
+    { notes: [{ id: 'n-b', text: 'Farmer B private note' }] },
+    { sessionToken: regB.sessionToken }
+  );
+
+  await assert.rejects(
+    () => fetchFarmerById(regB.farmer.id, { sessionToken: regA.sessionToken }),
+    /Unauthorized/
+  );
+  await logoutFarmerSession(regB.farmer.id);
+  await assert.rejects(
+    () => fetchFarmerById(regB.farmer.id),
+    /Verification required|Unauthorized/
+  );
+  await assert.rejects(
+    () =>
+      updateFarmerProfile(
+        regB.farmer.id,
+        { notes: [] },
+        { sessionToken: regA.sessionToken }
+      ),
+    /Verification required|Unauthorized/
+  );
+
+  // Logout Farmer A so login requires full verification
+  await logoutFarmerSession('11111');
+  await assert.rejects(
+    () => fetchFarmerById('11111', { sessionToken: regA.sessionToken }),
+    /Verification required|Unauthorized/
+  );
+
+  // 4. Generic non-leaking errors for wrong answer, wrong question, or nonexistent ID
+  let wrongAnsMsg = '';
+  let missingIdMsg = '';
+  try {
+    await authenticateFarmer({
+      farmerId: '11111',
+      securityQuestionId: 'village',
+      securityAnswer: 'WrongPlace',
+    });
+  } catch (err) {
+    wrongAnsMsg = err.message;
+  }
+  try {
+    await authenticateFarmer({
+      farmerId: '99999',
+      securityQuestionId: 'village',
+      securityAnswer: 'WrongPlace',
+    });
+  } catch (err) {
+    missingIdMsg = err.message;
+  }
+  assert.equal(wrongAnsMsg, missingIdMsg);
+  assert.match(wrongAnsMsg, /Verification failed/);
+
+  // 5. Consistent answer normalization on correct login (case & extra spaces normalized)
+  const loginOk = await authenticateFarmer({
+    farmerId: '11111',
+    securityQuestionId: 'village',
+    securityAnswer: 'tenali rural',
+  });
+  assert.equal(loginOk.farmer.id, '11111');
+  assert.ok(loginOk.sessionToken);
+
+  // 6. Rate limiting after repeated failed attempts triggers lockout (blocks even right answer temporarily)
+  await logoutFarmerSession('11111');
+  for (let i = 0; i < MAX_AUTH_ATTEMPTS; i += 1) {
+    await assert.rejects(
+      () =>
+        authenticateFarmer({
+          farmerId: '11111',
+          securityQuestionId: 'village',
+          securityAnswer: 'WrongGuess',
+        }),
+      (err) => err.code === 'AUTH_FAILED' || err.code === 'LOCKED_OUT'
+    );
+  }
+
+  await assert.rejects(
+    () =>
+      authenticateFarmer({
+        farmerId: '11111',
+        securityQuestionId: 'village',
+        securityAnswer: 'Tenali Rural',
+      }),
+    (err) => err.code === 'LOCKED_OUT'
+  );
+});
+
+test('Government Schemes, Crop Disease Safety Rules, and General Agriculture multi-turn flows', () => {
+  // 1. Government schemes multi-turn flow in English and Telugu
+  const s1 = getAgriculturalAdviceWithMeta(
+    'Tell me about government subsidies for farmers',
+    [],
+    { languageId: 'en' }
+  );
+  assert.equal(s1.intent, INTENTS.GOVERNMENT_SCHEMES);
+  assert.ok(s1.options.includes('Seed Subsidy'));
+
+  const s2 = getAgriculturalAdviceWithMeta(
+    'Seed Subsidy',
+    [{ question: 'Tell me about government subsidies', answer: s1.text, intent: s1.intent }],
+    { languageId: 'en' }
+  );
+  assert.equal(s2.intent, INTENTS.GOVERNMENT_SCHEMES);
+  assert.match(s2.text, /cannot guarantee exact subsidy percentages or dates/i);
+  assert.ok(s2.links.some((l) => l.url.includes('pmfby.gov.in')));
+
+  // 2. Crop disease multi-turn safety: does not guess chemicals/dosages and directs to Agriculture Officer/RSK
+  const d1 = getAgriculturalAdviceWithMeta(
+    'My paddy leaves have spots',
+    [],
+    { languageId: 'en' }
+  );
+  assert.equal(d1.intent, INTENTS.CROP_DISEASE);
+  const dHistory = [{ question: 'My paddy leaves have spots', answer: d1.text, intent: d1.intent }];
+  const d2 = getAgriculturalAdviceWithMeta('On lower older leaves', dHistory, { languageId: 'en' });
+  dHistory.push({ question: 'On lower older leaves', answer: d2.text, intent: d2.intent });
+  const d3 = getAgriculturalAdviceWithMeta('Soil is wet or waterlogged', dHistory, { languageId: 'en' });
+  assert.match(d3.text, /Do not spray random chemicals/i);
+  assert.match(d3.text, /Agriculture Officer/i);
+  assert.equal(/chlorpyrifos|imidacloprid|mancozeb|carbendazim|ml\/l/i.test(d3.text), false);
+
+  // 3. General starter guidance
+  const g1 = getAgriculturalAdviceWithMeta('Hello', [], { languageId: 'en' });
+  assert.equal(g1.intent, INTENTS.GENERAL_AGRICULTURE);
+  assert.equal(g1.options.length, 3);
+});
+
+test('Production Server: serves SPA, assets, /healthz, /api/tts validation, and graceful disabled TTS', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: pathJoin } = await import('node:path');
+  const { createProductionServer } = await import('../server/productionServer.js');
+
+  const tmpDist = mkdtempSync(pathJoin(tmpdir(), 'rythu-mitra-dist-'));
+  mkdirSync(pathJoin(tmpDist, 'assets'), { recursive: true });
+  writeFileSync(pathJoin(tmpDist, 'index.html'), '<!doctype html><title>Rythu Mitra</title><div id="root"></div>');
+  writeFileSync(pathJoin(tmpDist, 'assets', 'app.js'), 'console.log("ok");');
+
+  const server = createProductionServer({ distDir: tmpDist });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const origProvider = process.env.TTS_PROVIDER;
+
+  try {
+    // 1. Root serves index.html
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    assert.match(rootRes.headers.get('content-type'), /text\/html/);
+    assert.match(await rootRes.text(), /Rythu Mitra/);
+
+    // 2. SPA direct refresh on deep route returns index.html
+    const spaRes = await fetch(`${baseUrl}/assistant/history`);
+    assert.equal(spaRes.status, 200);
+    assert.match(await spaRes.text(), /<div id="root"><\/div>/);
+
+    // 3. Static JS asset & missing JS asset handling
+    const assetRes = await fetch(`${baseUrl}/assets/app.js`);
+    assert.equal(assetRes.status, 200);
+    assert.match(assetRes.headers.get('content-type'), /javascript/);
+    const missingAssetRes = await fetch(`${baseUrl}/assets/does-not-exist.js`);
+    assert.equal(missingAssetRes.status, 404);
+
+    // 4. Health check & unknown API route
+    const healthRes = await fetch(`${baseUrl}/healthz`);
+    assert.equal(healthRes.status, 200);
+    assert.equal((await healthRes.json()).status, 'ok');
+    const api404 = await fetch(`${baseUrl}/api/unknown`);
+    assert.equal(api404.status, 404);
+
+    // 5. /api/tts empty text validation returns 400
+    delete process.env.TTS_PROVIDER;
+    const emptyTts = await fetch(`${baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '' }),
+    });
+    assert.equal(emptyTts.status, 400);
+
+    // 6. When TTS_PROVIDER=browser (or disabled), endpoint returns graceful 503 for clean client fallback
+    process.env.TTS_PROVIDER = 'browser';
+    const disabledTts = await fetch(`${baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello', languageId: 'en' }),
+    });
+    assert.equal(disabledTts.status, 503);
+  } finally {
+    if (origProvider === undefined) {
+      delete process.env.TTS_PROVIDER;
+    } else {
+      process.env.TTS_PROVIDER = origProvider;
+    }
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(tmpDist, { recursive: true, force: true });
   }
 });

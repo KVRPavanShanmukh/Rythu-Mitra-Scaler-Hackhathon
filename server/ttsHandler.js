@@ -174,6 +174,21 @@ export async function handleTtsRequest(req, res) {
 
   try {
     const body = await readJsonBody(req);
+    const configuredProvider = (process.env.TTS_PROVIDER || 'msedge-tts')
+      .trim()
+      .toLowerCase();
+
+    if (configuredProvider === 'browser' || configuredProvider === 'disabled') {
+      res.statusCode = 503;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          error: 'Neural TTS disabled; browser SpeechSynthesis fallback active.',
+        })
+      );
+      return;
+    }
+
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
 
     if (!text) {
@@ -201,12 +216,15 @@ export async function handleTtsRequest(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     res.end(audioBuffer);
   } catch (err) {
+    const isProd = process.env.NODE_ENV === 'production';
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json');
     res.end(
       JSON.stringify({
         error: 'Neural TTS synthesis failed',
-        details: err?.message || 'Unknown error',
+        details: isProd
+          ? 'Upstream neural TTS unavailable; browser fallback can be used.'
+          : err?.message || 'Unknown error',
       })
     );
   }
