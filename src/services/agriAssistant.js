@@ -1,209 +1,88 @@
+import { normalizeLanguageId } from './i18n/languageConfig.js';
 import {
-  formatTextInSlang,
-  getSlangMeta,
+  CROP_DEFS,
+  getAssistantLocalePack,
+  getCropLabel,
+  getLocationOptions,
+  getSymptomLabel,
+  OFFICIAL_LINKS_BY_LANGUAGE,
+  SYMPTOM_DEFS,
+} from './i18n/assistantLocales.js';
+import {
+  detectAmbiguousRegionalTerm,
+  formatTextInRegionalSlang,
+  getRegionMeta,
   normalizeRegionalExpressions,
-} from '../utils/teluguSlang.js';
-import {
-  classifyAgriculturalIntent,
-  INTENTS,
-} from './intentClassifier.js';
+} from './i18n/regionalVocabulary.js';
+import { classifyAgriculturalIntent, INTENTS } from './intentClassifier.js';
 import { SPEECH_STYLES } from './tts/speechStyle.js';
 
 export { INTENTS, classifyAgriculturalIntent, SPEECH_STYLES };
 
 /**
- * Interactive Multi-Turn Agricultural Conversation Engine for Rythu Mitra.
+ * Language-Independent Multi-Turn Agricultural Conversation Engine for Rythu Mitra.
  *
- * - Asks one clear question at a time with clickable Telugu options.
- * - Remembers previously provided details (crop, location, acres, extent, date, insurance)
- *   and skips redundant questions dynamically.
- * - Keeps `voiceText` concise and natural (never reading URLs or option chips aloud).
- * - Never invents compensation amounts, percentages, deadlines, or unverified chemical dosages.
+ * Architecture:
+ * - One unified state-extraction and turn-generation engine serving English, Telugu,
+ *   Tamil, Kannada, and Malayalam through localized language packs (`assistantLocales.js`).
+ * - Applies language-specific regional vocabulary normalization (`regionalVocabulary.js`)
+ *   while preserving the farmer's original transcript verbatim.
+ * - Strictly separates concise spoken `voiceText` + `speakingStyle` from detailed screen `text`.
+ * - Safety rules: never invents pesticide names, chemical dosages, compensation sums,
+ *   subsidy percentages, deadlines, or official notifications.
  */
 
-const CROP_PROFILES = [
-  {
-    id: 'chilli',
-    label: 'మిర్చి',
-    keywords: ['మిర్చి', 'మిరప', 'మిరపకాయ', 'మిరపతోట', 'chilli', 'chili', 'mirchi'],
-  },
-  {
-    id: 'paddy',
-    label: 'వరి',
-    keywords: ['వరి', 'వడ్లు', 'వరిచేను', 'వరిపైరు', 'నారుమడి', 'ధాన్యం', 'paddy', 'rice'],
-  },
-  {
-    id: 'cotton',
-    label: 'పత్తి',
-    keywords: ['పత్తి', 'పత్తిచేను', 'పత్తిపంట', 'పత్తి కాయలు', 'cotton'],
-  },
-  {
-    id: 'maize',
-    label: 'మొక్కజొన్న',
-    keywords: ['మొక్కజొన్న', 'మొక్క జొన్న', 'జొన్న', 'maize', 'corn'],
-  },
-  {
-    id: 'groundnut',
-    label: 'వేరుశనగ',
-    keywords: ['వేరుశనగ', 'వేరు శనగ', 'శనగ', 'చెనక్కాయ', 'పల్లీ', 'groundnut', 'peanut'],
-  },
-  {
-    id: 'tomato',
-    label: 'టమాటా',
-    keywords: ['టమాటా', 'టమోటా', 'టమాటో', 'వంకాయ', 'బెండ', 'కూరగాయ', 'tomato'],
-  },
-];
-
-const SYMPTOM_PROFILES = [
-  {
-    id: 'spots-blight',
-    label: 'ఆకులపై మచ్చలు',
-    keywords: ['పసుపు మచ్చలు', 'పసుపు మచ్చ', 'మచ్చలు', 'మచ్చ', 'అగ్గి', 'తుప్పు', 'బూడిద', 'spots', 'spot', 'blight', 'rust'],
-  },
-  {
-    id: 'yellowing',
-    label: 'ఆకులు పసుపుగా మారడం',
-    keywords: ['పసుపు రంగులోకి', 'పసుపు అవుతున్నాయి', 'పసుపు రంగు', 'పసుపు', 'పచ్చ', 'yellowing', 'yellow'],
-  },
-  {
-    id: 'stunted-growth',
-    label: 'పెరుగుదల తక్కువగా ఉండటం',
-    keywords: ['ఎదుగుదల తక్కువ', 'పెరగడం లేదు', 'సరిగా పెరగ', 'ఎదగట్లే', 'బలహీన', 'poor growth', 'stunted'],
-  },
-  {
-    id: 'curl-thrips',
-    label: 'ఆకులు ముడుచుకోవడం',
-    keywords: ['ముడత', 'ముడుచు', 'తామర', 'నల్లి', 'తెల్లదోమ', 'curl', 'thrips', 'mites'],
-  },
-  {
-    id: 'hopper-sucking',
-    label: 'దోమపోటు / రసం పీల్చే పురుగులు',
-    keywords: ['దోమపోటు', 'దోమ పోటు', 'సుడిదోమ', 'దోమ', 'రసం పీల్చు', 'రసం పీల్చే', 'hopper', 'whitefly'],
-  },
-  {
-    id: 'borer-worm',
-    label: 'పురుగుల సమస్య',
-    keywords: ['పురుగులు', 'పురుగు', 'కత్తెర', 'లద్దె', 'గులాబీ', 'కాండం తొలుచు', 'insects', 'pest', 'worm'],
-  },
-  {
-    id: 'wilt-rot',
-    label: 'ఆకులు ఎండిపోవడం / వాడు తెగులు',
-    keywords: ['వాడిపో', 'వాడు', 'ఎండిపోతున్నాయి', 'ఎండిపో', 'ఎండు', 'కుళ్ళు', 'వేరు కుళ్ళు', 'wilting', 'wilt', 'drying', 'dry'],
-  },
-];
-
-const COMPLETION_OPTIONS = [
-  'అవును, మరింత సమాచారం కావాలి',
-  'ప్రభుత్వ వెబ్సైట్లు చూపించండి',
-  'లేదు, ధన్యవాదాలు',
-];
-
-const SAVE_TO_NOTES_OPTIONS = ['నోట్స్లో సేవ్ చేయండి', 'అవసరం లేదు'];
-
-const OFFICIAL_COMPENSATION_LINKS = [
-  {
-    title: 'AP వ్యవసాయ శాఖ పోర్టల్ (apagrisnet.gov.in)',
-    description: 'రాష్ట్ర ప్రభుత్వ పంట నష్టం ప్రకటనలు, రైతు సేవా కేంద్రం సూచనలు తనిఖీ చేయండి.',
-    url: 'https://www.apagrisnet.gov.in/',
-    type: 'guide',
-  },
-  {
-    title: 'ప్రధానమంత్రి ఫసల్ బీమా యోజన (pmfby.gov.in)',
-    description: 'మీ పంట బీమా నమోదు స్థితి మరియు పంట నష్టం క్లెయిమ్ వివరాలను తనిఖీ చేయండి.',
-    url: 'https://pmfby.gov.in/',
-    type: 'guide',
-  },
-  {
-    title: 'వికాస్‌పీడియా తెలుగు పథకాలు (te.vikaspedia.in)',
-    description: 'రైతుల కోసం ఉన్న ప్రభుత్వ పథకాలు మరియు అర్హత నియమాల గురించి తెలుగులో చదవండి.',
-    url: 'https://te.vikaspedia.in/agriculture/policies-and-schemes',
-    type: 'guide',
-  },
-];
-
-const OFFICIAL_AGRI_LINKS = [
-  {
-    title: 'ఆచార్య ఎన్.జి. రంగా వ్యవసాయ విశ్వవిద్యాలయం (ANGRAU)',
-    description: 'ఆంధ్రప్రదేశ్ పంటల సస్యరక్షణ మరియు అధికారిక వ్యవసాయ సలహాలు చూడండి.',
-    url: 'https://angrau.ac.in/',
-    type: 'guide',
-  },
-  {
-    title: 'వికాస్‌పీడియా / ICAR తెలుగు సమాచారం',
-    description: 'పంటల సాగు పద్ధతులు మరియు తెగుళ్ల నియంత్రణపై ప్రాథమిక సమాచారం చదవండి.',
-    url: 'https://te.vikaspedia.in/agriculture/crop-production',
-    type: 'guide',
-  },
-];
-
-function findBestProfile(text, profiles) {
+function findBestDef(text, defs) {
   let best = null;
   let bestScore = 0;
 
-  for (const profile of profiles) {
+  for (const def of defs) {
     let score = 0;
-    for (const keyword of profile.keywords) {
+    for (const keyword of def.keywords) {
       if (text.includes(keyword.toLowerCase())) {
         score += keyword.length >= 4 ? 2 : 1;
       }
     }
     if (score > bestScore) {
       bestScore = score;
-      best = profile;
+      best = def;
     }
   }
   return best;
 }
 
-const KNOWN_LOCATION_CHIPS = [
-  'విజయవాడ దగ్గర గన్నవరం',
-  'విజయవాడ గ్రామీణ ప్రాంతం',
-  'అమరావతి ప్రాంతం',
-];
-
+// Broad multi-script matchers so any user input (Option chip, typed, or mixed voice) parses reliably
 const EXACT_LOCATION_REGEX =
-  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:మండలం|మండలంలో|గ్రామం|గ్రామంలో|ఊరు|ఊర్లో|mandal|village))/i;
-const VAGUE_AREA_REGEX =
-  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:దగ్గర|పక్కన|ప్రాంతం|near|around))|(?:విజయవాడ|అమరావతి|vijayawada|amaravati)/i;
-const ACRES_REGEX =
-  /(\d+(?:\.\d+)?|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది|అర)\s*(?:ఎకరాలు|ఎకరాల|ఎకరా|ఎకరం|సెంట్లు|acres?)/i;
-const TIMING_REGEX =
-  /(ఈరోజు|ఈ రోజు|నిన్న రాత్రి|నిన్న|మొన్న రాత్రి|మొన్న|గత 2-3 రోజుల్లో|గత వారం|వారం క్రితం|రోజుల క్రితం|ఒక నెల క్రితం|నెల క్రితం|ఇటీవల|ఖచ్చితంగా గుర్తులేదు|yesterday|today|last week)/i;
+  /([a-zA-Z0-9\u0C00-\u0C7F\u0B80-\u0BFF\u0C80-\u0CFF\u0D00-\u0D7F_-]{2,}\s*(?:mandal|village|taluk|block|district|మండలం|మండలంలో|గ్రామం|గ్రామంలో|ఊరు|கிராமம்|வட்டம்|மாவட்டம்|ಗ್ರಾಮ|ತಾಲ್ಲೂಕು|ಜಿಲ್ಲೆ|ഗ്രാമം|പഞ്ചായത്ത്|താലൂക്ക്|ജില്ല))/i;
 
-function getLocationOptionsForRegion(slangId) {
-  if (slangId === 'rayalaseema') {
-    return [
-      'అనంతపురం / ధర్మవరం ప్రాంతం',
-      'కర్నూలు / నంద్యాల ప్రాంతం',
-      'కడప / చిత్తూరు ప్రాంతం',
-      'ఇతర ప్రాంతం',
-    ];
-  }
-  if (slangId === 'uttarandhra') {
-    return [
-      'శ్రీకాకుళం / పాలకొండ ప్రాంతం',
-      'విజయనగరం గ్రామీణ ప్రాంతం',
-      'అనకాపల్లి / విశాఖ గ్రామీణ ప్రాంతం',
-      'ఇతర ప్రాంతం',
-    ];
-  }
-  if (slangId === 'telangana') {
-    return [
-      'వరంగల్ / హనుమకొండ ప్రాంతం',
-      'నల్గొండ / సూర్యాపేట ప్రాంతం',
-      'నిజామాబాద్ / కరీంనగర్ ప్రాంతం',
-      'ఇతర ప్రాంతం',
-    ];
-  }
-  return [
-    'విజయవాడ దగ్గర గన్నవరం',
-    'విజయవాడ గ్రామీణ ప్రాంతం',
-    'అమరావతి ప్రాంతం',
-    'ఇతర ప్రాంతం',
-  ];
+const VAGUE_AREA_REGEX =
+  /([a-zA-Z0-9\u0C00-\u0C7F\u0B80-\u0BFF\u0C80-\u0CFF\u0D00-\u0D7F_-]{2,}\s*(?:near|around|area|rural|దగ్గర|పక్కన|ప్రాంతం|பகுதி|ಪ್ರದೇಶ|പ്രദേശം))/i;
+
+const ACRES_REGEX =
+  /(\d+(?:\.\d+)?|one|two|three|four|five|half|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|అర|ஒரு|இரண்டு|மூன்று|நான்கு|ಐದು|ಒಂದು|ಎರಡು|ಮೂರು|ನಾಲ್ಕು|ഒന്ന്|രണ്ട്|മൂന്ന്|നാല്)\s*(?:acres?|acre|cents?|ఎకరాలు|ఎకరాల|ఎకరా|ఎకరం|సెంట్లు|ஏக்கர்|ಎಕರೆ|ഏക്കർ)/i;
+
+const TIMING_REGEX =
+  /(today|yesterday|last 2–3 days|last 2-3 days|last week|month ago|not sure|ఈరోజు|ఈ రోజు|నిన్న రాత్రి|నిన్న|మొన్న రాత్రి|మొన్న|గత 2-3 రోజుల్లో|గత వారం|వారం క్రితం|రోజుల క్రితం|ఒక నెల క్రితం|నెల క్రితం|ఇటీవల|ఖచ్చితంగా గుర్తులేదు|இன்று|நேற்று|கடந்த 2–3 நாட்களில்|கடந்த வாரம்|ஒரு மாதம் முன்பு|சரியாக நினைவில்லை|ಇಂದು|ನಿನ್ನೆ|ಕಳೆದ 2–3 ದಿನಗಳಲ್ಲಿ|ಕಳೆದ ವಾರ|ಒಂದು ತಿಂಗಳ ಹಿಂದೆ|ನಿಖರವಾಗಿ ನೆನಪಿಲ್ಲ|ഇന്ന്|ഇന്നലെ|കഴിഞ്ഞ 2–3 ദിവസങ്ങളിൽ|കഴിഞ്ഞ ആഴ്ച|ഒരു മാസം മുൻപ്|കൃത്യമായി ഓർമ്മയില്ല)/i;
+
+function getAllKnownLocationChips(languageId, regionId) {
+  const pack = getAssistantLocalePack(languageId);
+  const fromRegion = getLocationOptions(languageId, regionId).filter(
+    (c) => c !== pack.labels.otherAreaChip
+  );
+  const allFromLang = Object.values(pack.locationOptionsByRegion || {})
+    .flat()
+    .filter((c) => c !== pack.labels.otherAreaChip);
+  return [...new Set([...fromRegion, ...allFromLang])];
 }
 
-export function extractCompensationState(turns, slangId) {
+export function extractCompensationState(
+  turns,
+  regionId,
+  languageId = 'te'
+) {
+  const pack = getAssistantLocalePack(languageId);
+  const knownLocationChips = getAllKnownLocationChips(languageId, regionId);
+
   const state = {
     location: null,
     vagueLocation: null,
@@ -215,7 +94,6 @@ export function extractCompensationState(turns, slangId) {
     damageExtent: null,
     damageDate: null,
     insurance: null,
-    additionalInfoTopic: null,
   };
 
   for (let i = 0; i < turns.length; i += 1) {
@@ -223,16 +101,17 @@ export function extractCompensationState(turns, slangId) {
     const raw = (turn.question || '').trim();
     if (!raw) continue;
     const prevAssistantAnswer = i > 0 ? turns[i - 1]?.answer || '' : '';
-    const normalized = normalizeRegionalExpressions(raw, slangId);
+    const normalized = normalizeRegionalExpressions(raw, languageId, regionId);
 
     // 1. Location
-    const matchedChip = KNOWN_LOCATION_CHIPS.find((c) => raw.includes(c));
+    const matchedChip = knownLocationChips.find((c) => raw.includes(c));
     const exactMatch = raw.match(EXACT_LOCATION_REGEX);
+
     if (matchedChip) {
       state.location = matchedChip;
       state.needsCustomLocation = false;
       state.vagueLocation = null;
-    } else if (raw === 'ఇతర ప్రాంతం') {
+    } else if (raw === pack.labels.otherAreaChip) {
       state.needsCustomLocation = true;
     } else if (exactMatch) {
       state.location = exactMatch[0]
@@ -242,11 +121,18 @@ export function extractCompensationState(turns, slangId) {
       state.needsCustomLocation = false;
       state.vagueLocation = null;
     } else if (
-      state.needsCustomLocation ||
-      prevAssistantAnswer.includes('మీ గ్రామం లేదా మండలం పేరు చెప్పండి') ||
-      prevAssistantAnswer.includes('ఏ ప్రాంతంలో ఉంటారు')
+      !state.location &&
+      !ACRES_REGEX.test(raw) &&
+      (state.needsCustomLocation ||
+        prevAssistantAnswer.includes(pack.customLocationPromptCue) ||
+        prevAssistantAnswer.includes(
+          pack.phrases.compensationVoiceFollow.split('\n')[1] || '__never__'
+        ))
     ) {
-      if (!VAGUE_AREA_REGEX.test(raw) || raw.includes('ప్రాంతం')) {
+      if (
+        !VAGUE_AREA_REGEX.test(raw) ||
+        /(area|ప్రాంతం|பகுதி|ಪ್ರದೇಶ|പ്രദേശം|rural)/i.test(raw)
+      ) {
         state.location = raw;
         state.needsCustomLocation = false;
         state.vagueLocation = null;
@@ -257,17 +143,30 @@ export function extractCompensationState(turns, slangId) {
       state.vagueLocation = raw;
     }
 
+    // Check if previous assistant message specifically showed location chips
+    if (
+      !state.location &&
+      !state.needsCustomLocation &&
+      i > 0 &&
+      turns[i - 1]?.options?.some((opt) => knownLocationChips.includes(opt)) &&
+      raw !== pack.labels.otherAreaChip &&
+      raw.length >= 2 &&
+      !ACRES_REGEX.test(raw)
+    ) {
+      state.location = raw;
+    }
+
     // 2. Crop
-    if (raw === 'ఇతర పంట') {
+    if (raw === pack.labels.otherCropChip) {
       state.needsCustomCrop = true;
     } else {
-      const foundCrop = findBestProfile(normalized, CROP_PROFILES);
+      const foundCrop = findBestDef(normalized, CROP_DEFS);
       if (foundCrop) {
-        state.crop = foundCrop;
+        state.crop = { id: foundCrop.id, label: getCropLabel(foundCrop, languageId) };
         state.needsCustomCrop = false;
       } else if (
         state.needsCustomCrop ||
-        prevAssistantAnswer.includes('ఏ పంట దెబ్బతింది')
+        prevAssistantAnswer.includes(pack.customCropPromptCue)
       ) {
         state.crop = { id: 'custom', label: raw };
         state.needsCustomCrop = false;
@@ -275,9 +174,10 @@ export function extractCompensationState(turns, slangId) {
     }
 
     // 3. Acres
-    if (raw === 'వేరే విస్తీర్ణం') {
+    const highAcresLabel = pack.acresOptions[3];
+    if (raw === pack.labels.otherAcresChip) {
       state.needsCustomAcres = true;
-    } else if (raw === '5 ఎకరాలు లేదా అంతకంటే ఎక్కువ') {
+    } else if (raw === highAcresLabel) {
       state.acres = raw;
       state.needsCustomAcres = false;
     } else {
@@ -285,43 +185,43 @@ export function extractCompensationState(turns, slangId) {
       if (acresMatch) {
         state.acres = acresMatch[0].trim();
         state.needsCustomAcres = false;
-      } else if (
-        state.needsCustomAcres &&
-        /\d/.test(raw)
-      ) {
+      } else if (state.needsCustomAcres && /\d/.test(raw)) {
         state.acres = raw;
         state.needsCustomAcres = false;
       }
     }
 
-    // 4. Damage extent (explicit phrases so emotional opening still allows extent selection)
-    if (
-      /(మొత్తం పంట నాశనమైంది|మొత్తం పంట దెబ్బతింది|పూర్తి పంట దెబ్బతింది)/i.test(raw)
-    ) {
-      state.damageExtent = 'మొత్తం పంట నాశనమైంది';
-    } else if (/(కొంత భాగం మాత్రమే దెబ్బతింది|పాక్షికంగా|సగం|కొంత భాగం)/i.test(raw)) {
-      state.damageExtent = 'కొంత భాగం మాత్రమే దెబ్బతింది';
-    } else if (/(పంట నీటిలో మునిగిపోయింది|నీటిలో మునిగి)/i.test(raw)) {
-      state.damageExtent = 'పంట నీటిలో మునిగిపోయింది';
-    } else if (/(ఇంకా నష్టం ఎంత జరిగిందో తెలియదు)/i.test(raw)) {
-      state.damageExtent = 'నష్టం అంచనా ఇంకా తెలియదు';
+    // 4. Damage extent
+    for (const extentOpt of pack.damageExtentOptions) {
+      if (raw === extentOpt.label || extentOpt.regex.test(raw)) {
+        state.damageExtent = extentOpt.label;
+        break;
+      }
     }
 
     // 5. Damage date
     const timingMatch = raw.match(TIMING_REGEX);
     if (timingMatch) {
       state.damageDate = timingMatch[0].trim();
+    } else if (pack.timingOptions.includes(raw)) {
+      state.damageDate = raw;
     }
 
     // 6. Crop insurance
-    const askedInsurance = prevAssistantAnswer.includes('బీమా చేయించారా');
-    if (askedInsurance || /(బీమా|ఇన్సూరెన్స్|insurance)/i.test(raw)) {
-      if (/(అవును|ఉంది|చేయించాను|yes)/i.test(raw)) {
-        state.insurance = 'అవును';
-      } else if (/(లేదు|చేయించలేదు|no)/i.test(raw)) {
-        state.insurance = 'లేదు';
-      } else if (/(తెలియదు|గుర్తులేదు|unknown)/i.test(raw)) {
-        state.insurance = 'తెలియదు';
+    const askedInsurance = prevAssistantAnswer.includes(
+      pack.insuranceQuestionMarker
+    );
+    if (
+      askedInsurance ||
+      /(బీమా|ఇన్సూరెన్స్|insurance|காப்பீடு|ವಿಮೆ|ഇൻഷുറൻസ്)/i.test(raw)
+    ) {
+      const [yesLabel, noLabel, unknownLabel] = pack.yesNoUnknownOptions;
+      if (raw === yesLabel || pack.yesNoPattern.yes.test(raw)) {
+        state.insurance = yesLabel;
+      } else if (raw === noLabel || pack.yesNoPattern.no.test(raw)) {
+        state.insurance = noLabel;
+      } else if (raw === unknownLabel || pack.yesNoPattern.unknown.test(raw)) {
+        state.insurance = unknownLabel;
       }
     }
   }
@@ -329,101 +229,81 @@ export function extractCompensationState(turns, slangId) {
   return state;
 }
 
-function handleCompletionOption(raw, activeSummary, links, slangId) {
+function handleCompletionOption(raw, links, languageId, regionId) {
   const cleaned = raw.trim();
+  const pack = getAssistantLocalePack(languageId);
+  const p = pack.phrases;
+  const [moreOpt, linksOpt, noOpt] = pack.completionOptions;
+  const [docsOpt, , askOfficerOpt] = pack.moreInfoOptions;
+  const [saveNotesOpt, noNotesOpt] = pack.saveToNotesOptions;
 
-  if (cleaned === 'అవును, మరింత సమాచారం కావాలి') {
-    const text =
-      'సరే అండీ. మీకు ఇంకా ఏ విషయం గురించి తెలుసుకోవాలనుకుంటున్నారో చెప్పండి లేదా కింద ఒక అంశాన్ని ఎంచుకోండి.';
+  const formatScreen = (txt) =>
+    formatTextInRegionalSlang(txt, languageId, regionId);
+
+  if (cleaned === moreOpt) {
     return {
-      text: formatTextInSlang(text, slangId),
-      voiceText: 'సరే అండీ.\nమీకు ఇంకా ఏ సమాచారం కావాలో చెప్పండి.',
+      text: formatScreen(p.completionMoreScreen),
+      voiceText: p.completionMoreVoice,
       speakingStyle: SPEECH_STYLES.FRIENDLY,
-      options: [
-        'అవసరమైన పత్రాలు ఏమిటి?',
-        'ప్రభుత్వ వెబ్సైట్లు చూపించండి',
-        'అధికారిని ఏమి అడగాలి?',
-        'లేదు, ధన్యవాదాలు',
-      ],
+      options: pack.moreInfoOptions,
       links: [],
       isConversationComplete: false,
       shouldSaveToNotes: false,
     };
   }
 
-  if (cleaned === 'ప్రభుత్వ వెబ్సైట్లు చూపించండి') {
-    const text =
-      'అధికారిక ప్రభుత్వ వెబ్సైట్ల వివరాలు కింద ఇచ్చాను. ప్రతి వెబ్సైట్‌లో ఏమి చూడవచ్చో కూడా అక్కడే ఉంది.\n\n' +
-      'ఈ విషయంపై ఇంకా ఏమైనా సహాయం కావాలా?';
+  if (cleaned === linksOpt) {
     return {
-      text: formatTextInSlang(text, slangId),
-      voiceText:
-        'అధికారిక వెబ్సైట్ల వివరాలు తెరపై ఇచ్చాను.\nఇంకా ఏమైనా సమాచారం కావాలా?',
+      text: formatScreen(p.completionLinksScreen),
+      voiceText: p.completionLinksVoice,
       speakingStyle: SPEECH_STYLES.REASSURING,
-      options: ['అవును, మరింత సమాచారం కావాలి', 'లేదు, ధన్యవాదాలు'],
+      options: [moreOpt, noOpt],
       links,
       isConversationComplete: false,
       shouldSaveToNotes: false,
     };
   }
 
-  if (cleaned === 'అవసరమైన పత్రాలు ఏమిటి?') {
-    const text =
-      'రైతు సేవా కేంద్రం (RSK) లేదా వ్యవసాయ అధికారిని కలిసేటప్పుడు సాధారణంగా ఈ పత్రాలు సిద్ధంగా ఉంచుకోవాలి:\n' +
-      '1. ఆధార్ కార్డు మరియు బ్యాంక్ పాస్‌బుక్\n' +
-      '2. పట్టాదారు పాస్‌బుక్ / భూమి రికార్డులు\n' +
-      '3. ఈ-క్రాప్ (e-Crop) నమోదు వివరాలు మరియు పొలం ఫోటోలు\n\n' +
-      'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+  if (cleaned === docsOpt) {
     return {
-      text: formatTextInSlang(text, slangId),
-      voiceText:
-        'ఆధార్, బ్యాంక్ పాస్‌బుక్, భూమి రికార్డులు మరియు పొలం ఫోటోలు సిద్ధంగా ఉంచుకోండి.\nఇంకా ఏమైనా సమాచారం కావాలా?',
+      text: formatScreen(p.completionDocsScreen),
+      voiceText: p.completionDocsVoice,
       speakingStyle: SPEECH_STYLES.REASSURING,
-      options: COMPLETION_OPTIONS,
+      options: pack.completionOptions,
       links: [],
       isConversationComplete: false,
       shouldSaveToNotes: false,
     };
   }
 
-  if (cleaned === 'అధికారిని ఏమి అడగాలి?') {
-    const text =
-      'మీరు రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారిని ఈ ప్రశ్నలు అడగవచ్చు:\n' +
-      '1. నా పంట ఈ-క్రాప్ (e-Crop)లో సరిగ్గా నమోదై ఉందా?\n' +
-      '2. నా పొలంలో నష్ట అంచనా పరిశీలన ఎప్పుడు జరుగుతుంది?\n' +
-      '3. ప్రస్తుత ప్రభుత్వ మార్గదర్శకాల ప్రకారం నాకు ఏ సహాయానికి అర్హత ఉంది?\n\n' +
-      'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+  if (cleaned === askOfficerOpt) {
     return {
-      text: formatTextInSlang(text, slangId),
-      voiceText:
-        'ఈ-క్రాప్ నమోదు మరియు పొలం పరిశీలన ఎప్పుడు ఉంటుందో అధికారిని అడగండి.\nఇంకా ఏమైనా సమాచారం కావాలా?',
+      text: formatScreen(p.completionAskOfficerScreen),
+      voiceText: p.completionAskOfficerVoice,
       speakingStyle: SPEECH_STYLES.REASSURING,
-      options: COMPLETION_OPTIONS,
+      options: pack.completionOptions,
       links: [],
       isConversationComplete: false,
       shouldSaveToNotes: false,
     };
   }
 
-  if (cleaned === 'లేదు, ధన్యవాదాలు') {
-    const text = 'సరే. మీ సంభాషణను నోట్స్లో భద్రపరచుకోవాలనుకుంటున్నారా?';
+  if (cleaned === noOpt) {
     return {
-      text: formatTextInSlang(text, slangId),
-      voiceText: 'సరే!\nమీ సంభాషణను నోట్స్లో భద్రపరచుకోవాలనుకుంటున్నారా?',
+      text: formatScreen(p.completionAskSaveScreen),
+      voiceText: p.completionAskSaveVoice,
       speakingStyle: SPEECH_STYLES.ENCOURAGING,
-      options: SAVE_TO_NOTES_OPTIONS,
+      options: pack.saveToNotesOptions,
       links: [],
       isConversationComplete: false,
       shouldSaveToNotes: false,
     };
   }
 
-  if (cleaned === 'నోట్స్లో సేవ్ చేయండి') {
-    const text = 'మీ సంభాషణ నోట్స్లో విజయవంతంగా సేవ్ అయింది.';
+  if (cleaned === saveNotesOpt) {
     return {
-      text: formatTextInSlang(text, slangId),
-      voiceText:
-        'సరే! మీ సంభాషణను నోట్స్లో భద్రపరిచాను.\nఇంకా ఏమైనా సహాయం కావాలంటే ఎప్పుడైనా అడగండి.',
+      text: formatScreen(p.completionSavedScreen),
+      voiceText: p.completionSavedVoice,
       speakingStyle: SPEECH_STYLES.ENCOURAGING,
       options: [],
       links: [],
@@ -432,13 +312,10 @@ function handleCompletionOption(raw, activeSummary, links, slangId) {
     };
   }
 
-  if (cleaned === 'అవసరం లేదు') {
-    const text =
-      'సరే అండీ! మీకు ఎప్పుడైనా సహాయం కావాలంటే మళ్లీ మాట్లాడండి. ధన్యవాదాలు.';
+  if (cleaned === noNotesOpt) {
     return {
-      text: formatTextInSlang(text, slangId),
-      voiceText:
-        'సరే అండీ! మళ్లీ సహాయం కావాలంటే ఎప్పుడైనా మాట్లాడండి.\nధన్యవాదాలు!',
+      text: formatScreen(p.completionDoneScreen),
+      voiceText: p.completionDoneVoice,
       speakingStyle: SPEECH_STYLES.ENCOURAGING,
       options: [],
       links: [],
@@ -453,11 +330,17 @@ function handleCompletionOption(raw, activeSummary, links, slangId) {
 function buildCompensationTurn(
   farmerMessage,
   conversationHistory,
-  slangId,
+  languageId,
+  regionId,
   hasDiseaseSecondary
 ) {
+  const pack = getAssistantLocalePack(languageId);
+  const p = pack.phrases;
+  const formatScreen = (txt) =>
+    formatTextInRegionalSlang(txt, languageId, regionId);
+
   const turns = [...conversationHistory, { question: farmerMessage }];
-  const state = extractCompensationState(turns, slangId);
+  const state = extractCompensationState(turns, regionId, languageId);
 
   const collectedSummary = {
     crop: state.crop?.label || '',
@@ -468,31 +351,33 @@ function buildCompensationTurn(
     insurance: state.insurance || '',
   };
 
-  // Check if user selected one of the completion/post-guidance options
+  const links =
+    (OFFICIAL_LINKS_BY_LANGUAGE[languageId] || OFFICIAL_LINKS_BY_LANGUAGE.en)
+      .compensation;
+
   const completionResult = handleCompletionOption(
     farmerMessage,
-    collectedSummary,
-    OFFICIAL_COMPENSATION_LINKS,
-    slangId
+    links,
+    languageId,
+    regionId
   );
   if (completionResult) {
     return {
       ...completionResult,
-      cropLabel: state.crop?.label || 'పంట నష్టపరిహారం',
+      cropLabel: state.crop?.label || pack.labels.lossTopic,
       collectedSummary,
     };
   }
 
   const cropText = state.crop ? `${state.crop.label} ` : '';
-  const cropLabel = state.crop?.label || 'పంట నష్టపరిహారం';
+  const cropLabel = state.crop?.label || pack.labels.lossTopic;
 
-  // Dynamic Question 1: Location
   if (!state.location) {
     if (state.needsCustomLocation) {
-      const msg = 'దయచేసి మీ ఖచ్చితమైన గ్రామం లేదా మండలం పేరు చెప్పండి లేదా టైప్ చేయండి.';
       return {
-        text: formatTextInSlang(msg, slangId),
-        voiceText: msg,
+        text: formatScreen(p.askCustomLocation),
+        voiceText: p.askCustomLocation,
+        speakingStyle: SPEECH_STYLES.CURIOUS,
         cropLabel,
         options: [],
         links: [],
@@ -502,23 +387,22 @@ function buildCompensationTurn(
       };
     }
 
-    const intro =
+    const screenMsg =
       turns.length === 1
-        ? `అయ్యో! మీ ${cropText}పంట దెబ్బతిందా? బాధగా ఉంది.\nసరే, మీకు ఏమైనా ప్రభుత్వ సహాయం అందే అవకాశం ఉందో చూద్దాం.\n\n`
-        : 'సరే, మీ ఖచ్చితమైన ప్రాంతాన్ని ఎంచుకోండి.\n\n';
-    const question = 'మీరు ఏ ప్రాంతంలో ఉంటారు?';
-    const full = `${intro}${question}`;
+        ? p.compensationIntroFirst(cropText)
+        : p.compensationIntroFollow;
+    const voiceMsg =
+      turns.length === 1
+        ? p.compensationVoiceFirst(cropText)
+        : p.compensationVoiceFollow;
 
     return {
-      text: formatTextInSlang(full, slangId),
-      voiceText:
-        turns.length === 1
-          ? `అయ్యో! మీ ${cropText}పంట దెబ్బతిందా? బాధగా ఉంది.\nసరే, మీకు ఏమైనా ప్రభుత్వ సహాయం అందే అవకాశం ఉందో చూద్దాం.\nమీరు ఏ ప్రాంతంలో ఉంటారు?`
-          : 'ఒక విషయం చెప్పండి.\nమీరు ఏ ప్రాంతంలో ఉంటారు?',
+      text: formatScreen(screenMsg),
+      voiceText: voiceMsg,
       speakingStyle:
         turns.length === 1 ? SPEECH_STYLES.EMPATHETIC : SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: getLocationOptionsForRegion(slangId),
+      options: getLocationOptions(languageId, regionId),
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -526,13 +410,11 @@ function buildCompensationTurn(
     };
   }
 
-  // Dynamic Question 2: Crop (if still unknown)
   if (!state.crop) {
     if (state.needsCustomCrop) {
-      const msg = 'దయచేసి దెబ్బతిన్న పంట పేరు చెప్పండి లేదా టైప్ చేయండి.';
       return {
-        text: formatTextInSlang(msg, slangId),
-        voiceText: msg,
+        text: formatScreen(p.askCustomCrop),
+        voiceText: p.askCustomCrop,
         speakingStyle: SPEECH_STYLES.CURIOUS,
         cropLabel,
         options: [],
@@ -542,13 +424,13 @@ function buildCompensationTurn(
         shouldSaveToNotes: false,
       };
     }
-    const msg = 'సరే. ఏ పంట దెబ్బతింది?';
+
     return {
-      text: formatTextInSlang(msg, slangId),
-      voiceText: 'సరే.\nఏ పంట దెబ్బతింది?',
+      text: formatScreen(p.askCropForLoss),
+      voiceText: p.askCropForLossVoice,
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: ['వరి', 'మిర్చి', 'పత్తి', 'మొక్కజొన్న', 'వేరుశనగ', 'ఇతర పంట'],
+      options: pack.cropOptions,
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -556,13 +438,11 @@ function buildCompensationTurn(
     };
   }
 
-  // Dynamic Question 3: Affected Acres
   if (!state.acres) {
     if (state.needsCustomAcres) {
-      const msg = 'దయచేసి మీ పంట ఎంత ఎకరాల్లో దెబ్బతిందో చెప్పండి లేదా టైప్ చేయండి.';
       return {
-        text: formatTextInSlang(msg, slangId),
-        voiceText: msg,
+        text: formatScreen(p.askCustomAcres),
+        voiceText: p.askCustomAcres,
         speakingStyle: SPEECH_STYLES.CURIOUS,
         cropLabel,
         options: [],
@@ -572,19 +452,14 @@ function buildCompensationTurn(
         shouldSaveToNotes: false,
       };
     }
-    const msg = `సరే, ${state.location}.\nమీ ${cropText}పంట ఎంత విస్తీర్ణంలో దెబ్బతింది?`;
+
+    const msg = p.askAcres(state.location, cropText);
     return {
-      text: formatTextInSlang(msg, slangId),
+      text: formatScreen(msg),
       voiceText: msg,
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: [
-        '1 ఎకరం',
-        '2 ఎకరాలు',
-        '3 ఎకరాలు',
-        '5 ఎకరాలు లేదా అంతకంటే ఎక్కువ',
-        'వేరే విస్తీర్ణం',
-      ],
+      options: pack.acresOptions,
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -592,20 +467,14 @@ function buildCompensationTurn(
     };
   }
 
-  // Dynamic Question 4: Damage Extent
   if (!state.damageExtent) {
-    const msg = `సరే, ${state.acres}.\nపంట ఎంతవరకు దెబ్బతింది?`;
+    const msg = p.askExtent(state.acres);
     return {
-      text: formatTextInSlang(msg, slangId),
+      text: formatScreen(msg),
       voiceText: msg,
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: [
-        'మొత్తం పంట నాశనమైంది',
-        'కొంత భాగం మాత్రమే దెబ్బతింది',
-        'పంట నీటిలో మునిగిపోయింది',
-        'ఇంకా నష్టం ఎంత జరిగిందో తెలియదు',
-      ],
+      options: pack.damageExtentOptions.map((d) => d.label),
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -613,22 +482,14 @@ function buildCompensationTurn(
     };
   }
 
-  // Dynamic Question 5: Damage Date
   if (!state.damageDate) {
-    const msg = 'అర్థమైంది.\nఈ నష్టం ఎప్పుడు జరిగింది?';
+    const msg = p.askTiming;
     return {
-      text: formatTextInSlang(msg, slangId),
+      text: formatScreen(msg),
       voiceText: msg,
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: [
-        'ఈరోజు',
-        'నిన్న',
-        'గత 2-3 రోజుల్లో',
-        'గత వారం',
-        'ఒక నెల క్రితం',
-        'ఖచ్చితంగా గుర్తులేదు',
-      ],
+      options: pack.timingOptions,
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -636,22 +497,13 @@ function buildCompensationTurn(
     };
   }
 
-  // Dynamic Question 6: Crop Insurance
   if (!state.insurance) {
-    const ack =
-      state.acres && state.crop
-        ? `మీ ${state.acres} ${state.crop.label} పంట నష్టం వివరాలు తీసుకున్నాను. ముందుగా మీ పంటకు బీమా ఉందో లేదో తెలుసుకుందాం.\n\n`
-        : '';
-    const msg = `${ack}మీ పంటకు బీమా చేయించారా?`;
     return {
-      text: formatTextInSlang(msg, slangId),
-      voiceText:
-        state.acres && state.crop
-          ? `మీ ${state.acres} ${state.crop.label} పంట వివరాలు తీసుకున్నాను.\nమీ పంటకు బీమా చేయించారా?`
-          : 'మీ పంటకు బీమా చేయించారా?',
+      text: formatScreen(p.askInsurance(state.acres, state.crop?.label)),
+      voiceText: p.askInsuranceVoice(state.acres, state.crop?.label),
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: ['అవును', 'లేదు', 'తెలియదు'],
+      options: pack.yesNoUnknownOptions,
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -659,93 +511,99 @@ function buildCompensationTurn(
     };
   }
 
-  // All key details collected -> Give specific next steps + official links + completion check
+  const [yesLabel, , unknownLabel] = pack.yesNoUnknownOptions;
   const insuranceGuidance =
-    state.insurance === 'అవును'
-      ? 'మీకు పంట బీమా ఉన్నందున, బీమా సంస్థకు మరియు వ్యవసాయ అధికారికి వెంటనే సమాచారం ఇవ్వండి.'
-      : state.insurance === 'తెలియదు'
-        ? 'మీ పంటకు ఈ-క్రాప్ (e-Crop) లేదా బ్యాంక్ రుణం ద్వారా బీమా వర్తిస్తుందో లేదో రైతు సేవా కేంద్రంలో తనిఖీ చేయించుకోండి.'
-        : 'బీమా లేకపోయినా, ప్రభుత్వ విపత్తు సహాయ నిబంధనల కింద పేరు నమోదు కోసం అధికారిని సంప్రదించండి.';
-
-  const diseaseOffer = hasDiseaseSecondary
-    ? '\n\nఅలాగే మీరు చెప్పిన ఆకుల మచ్చల గురించి విడిగా సలహా కావాలంటే, ఈ తర్వాత ఆకుల మచ్చల గురించి అడగండి.'
-    : '';
-
-  const text =
-    `మీ ${state.location} ప్రాంతంలోని ${state.acres} ${state.crop.label} పంట నష్టం వివరాల ఆధారంగా మీరు వెంటనే చేయవలసినవి:\n\n` +
-    '1. ఎక్కడికి వెళ్లాలి: మీ సమీప రైతు సేవా కేంద్రం (RSK), మండల వ్యవసాయ అధికారి (MAO) లేదా గ్రామ రెవెన్యూ అధికారి (VRO) వద్దకు వెళ్లండి.\n' +
-    '2. అధికారిని ఏమి అడగాలి: "నా పంట ఈ-క్రాప్‌ (e-Crop)లో నమోదై ఉందా?", "క్షేత్ర స్థాయి నష్ట అంచనా ఎప్పుడు చేస్తారు?" అని అడగండి.\n' +
-    `3. బీమా సమాచారం: ${insuranceGuidance}\n` +
-    '4. తీసుకెళ్లాల్సిన పత్రాలు: ఆధార్ కార్డు, పట్టాదారు పాస్‌బుక్, బ్యాంక్ పాస్‌బుక్ మరియు దెబ్బతిన్న పొలం ఫోటోలు.\n\n' +
-    'గమనిక: నష్టపరిహారం మొత్తం మరియు అర్హత ప్రభుత్వ నిబంధనలు, అధికారిక పరిశీలనపై ఆధారపడి ఉంటాయి.' +
-    diseaseOffer +
-    '\n\nమీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
-
-  const voiceText =
-    `సరే! మీరు చెప్పిన వివరాల ఆధారంగా తదుపరి చేయాల్సిన పనులు తెరపై ఇచ్చాను.\n` +
-    `వెంటనే సమీప రైతు సేవా కేంద్రాన్ని కలిసి, ఈ-క్రాప్ మరియు పొలం పరిశీలన గురించి అడగండి.\n` +
-    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+    state.insurance === yesLabel
+      ? p.insuranceNoteYes
+      : state.insurance === unknownLabel
+        ? p.insuranceNoteUnknown
+        : p.insuranceNoteNo;
 
   return {
-    text: formatTextInSlang(text, slangId),
-    voiceText,
+    text: formatScreen(
+      p.compensationFinalScreen(state, insuranceGuidance, hasDiseaseSecondary)
+    ),
+    voiceText: p.compensationFinalVoice,
     speakingStyle: SPEECH_STYLES.REASSURING,
     cropLabel,
-    options: COMPLETION_OPTIONS,
-    links: OFFICIAL_COMPENSATION_LINKS,
+    options: pack.completionOptions,
+    links,
     collectedSummary,
     isConversationComplete: false,
     shouldSaveToNotes: false,
   };
 }
 
-function buildGovernmentSchemesTurn(farmerMessage, conversationHistory, slangId) {
+function buildGovernmentSchemesTurn(
+  farmerMessage,
+  conversationHistory,
+  languageId,
+  regionId
+) {
+  const pack = getAssistantLocalePack(languageId);
+  const p = pack.phrases;
+  const formatScreen = (txt) =>
+    formatTextInRegionalSlang(txt, languageId, regionId);
+
   const turns = [...conversationHistory, { question: farmerMessage }];
-  const normalized = normalizeRegionalExpressions(farmerMessage, slangId);
-  const matchedCrop =
-    findBestProfile(normalized, CROP_PROFILES) ||
+  const normalized = normalizeRegionalExpressions(
+    farmerMessage,
+    languageId,
+    regionId
+  );
+
+  const matchedCropDef =
+    findBestDef(normalized, CROP_DEFS) ||
     turns
       .map((t) =>
-        findBestProfile(normalizeRegionalExpressions(t.question || '', slangId), CROP_PROFILES)
+        findBestDef(
+          normalizeRegionalExpressions(t.question || '', languageId, regionId),
+          CROP_DEFS
+        )
       )
       .find(Boolean);
 
-  const collectedSummary = { crop: matchedCrop?.label || 'ప్రభుత్వ పథకాలు' };
+  const matchedCropLabel = matchedCropDef
+    ? getCropLabel(matchedCropDef, languageId)
+    : '';
+  const collectedSummary = { crop: matchedCropLabel || pack.labels.schemesTopic };
+  const links =
+    (OFFICIAL_LINKS_BY_LANGUAGE[languageId] || OFFICIAL_LINKS_BY_LANGUAGE.en)
+      .compensation;
 
   const completionResult = handleCompletionOption(
     farmerMessage,
-    collectedSummary,
-    OFFICIAL_COMPENSATION_LINKS,
-    slangId
+    links,
+    languageId,
+    regionId
   );
   if (completionResult) {
     return {
       ...completionResult,
-      cropLabel: matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
+      cropLabel: matchedCropLabel
+        ? `${matchedCropLabel} • ${pack.labels.schemesTopic}`
+        : pack.labels.schemesTopic,
       collectedSummary,
     };
   }
 
-  const SCHEME_TYPES = [
-    'విత్తన సబ్సిడీ',
-    'పంట బీమా',
-    'ఆర్థిక సహాయ పథకం',
-    'యంత్ర పరికరాల సబ్సిడీ',
-  ];
-
   const selectedSchemeType = turns
-    .map((t) => SCHEME_TYPES.find((s) => (t.question || '').includes(s)))
+    .map((t) => pack.schemeTypes.find((s) => (t.question || '').includes(s)))
     .find(Boolean);
 
   if (!selectedSchemeType) {
-    const cropPrefix = matchedCrop ? `${matchedCrop.label} పంటకు సంబంధించి ` : '';
-    const msg = `${cropPrefix}మీరు ఏ ప్రభుత్వ పథకం లేదా సబ్సిడీ గురించి తెలుసుకోవాలనుకుంటున్నారు?`;
+    const cropPrefix = matchedCropLabel
+      ? languageId === 'en'
+        ? `For ${matchedCropLabel}: `
+        : `${matchedCropLabel} — `
+      : '';
+    const msg = p.schemeAskType(cropPrefix);
     return {
-      text: formatTextInSlang(msg, slangId),
+      text: formatScreen(msg),
       voiceText: msg,
       speakingStyle: SPEECH_STYLES.CURIOUS,
-      cropLabel: matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
-      options: SCHEME_TYPES,
+      cropLabel: matchedCropLabel || pack.labels.schemesTopic,
+      options: pack.schemeTypes,
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -753,84 +611,105 @@ function buildGovernmentSchemesTurn(farmerMessage, conversationHistory, slangId)
     };
   }
 
-  const regionMeta = getSlangMeta(slangId);
-  const text =
-    `${selectedSchemeType} వివరాలు ప్రస్తుత ప్రభుత్వ ఉత్తర్వులు మరియు జిల్లా నిబంధనలపై ఆధారపడి ఉంటాయి. నేను ఖచ్చితమైన సబ్సిడీ శాతం లేదా గడువు తేదీలను ముందే చెప్పలేను.\n\n` +
-    'మీరు చేయవలసినవి:\n' +
-    `1. మీ ${regionMeta.stateLabel} పరిధిలోని సమీప రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారిని సంప్రదించండి.\n` +
-    '2. ఆధార్ కార్డు, పట్టాదారు పాస్‌బుక్, బ్యాంక్ పాస్‌బుక్ మరియు ఈ-క్రాప్ (e-Crop) వివరాలు సిద్ధంగా ఉంచుకోండి.\n' +
-    '3. ప్రస్తుతం దరఖాస్తులు ఎప్పుడు, ఎలా స్వీకరిస్తున్నారో అధికారి వద్ద నిర్ధారించుకోండి.\n\n' +
-    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
-
-  const voiceText =
-    `${selectedSchemeType} వివరాలు ప్రస్తుత ప్రభుత్వ నిబంధనలపై ఆధారపడి ఉంటాయి.\nసరైన సమాచారం కోసం సమీప రైతు సేవా కేంద్రాన్ని సంప్రదించండి.\nమీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?`;
-
+  const regionMeta = getRegionMeta(languageId, regionId);
   return {
-    text: formatTextInSlang(text, slangId),
-    voiceText,
+    text: formatScreen(
+      p.schemeFinalScreen(selectedSchemeType, regionMeta.stateLabel)
+    ),
+    voiceText: p.schemeFinalVoice(selectedSchemeType),
     speakingStyle: SPEECH_STYLES.REASSURING,
-    cropLabel: matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
-    options: COMPLETION_OPTIONS,
-    links: OFFICIAL_COMPENSATION_LINKS,
+    cropLabel: matchedCropLabel || pack.labels.schemesTopic,
+    options: pack.completionOptions,
+    links,
     collectedSummary,
     isConversationComplete: false,
     shouldSaveToNotes: false,
   };
 }
 
-function buildCropDiseaseTurn(farmerMessage, conversationHistory, slangId) {
+function buildCropDiseaseTurn(
+  farmerMessage,
+  conversationHistory,
+  languageId,
+  regionId
+) {
+  const pack = getAssistantLocalePack(languageId);
+  const p = pack.phrases;
+  const formatScreen = (txt) =>
+    formatTextInRegionalSlang(txt, languageId, regionId);
+
   const turns = [...conversationHistory, { question: farmerMessage }];
   const diseaseTurns = turns.filter(
     (t) => !t.intent || t.intent === INTENTS.CROP_DISEASE
   );
 
-  let matchedCrop = null;
-  let matchedSymptom = null;
+  let matchedCropDef = null;
+  let matchedSymptomDef = null;
   let leafSpread = null;
   let fieldCondition = null;
 
   for (const t of diseaseTurns) {
     const q = (t.question || '').trim();
-    const norm = normalizeRegionalExpressions(q, slangId);
-    const c = findBestProfile(norm, CROP_PROFILES);
-    const s = findBestProfile(norm, SYMPTOM_PROFILES);
-    if (c) matchedCrop = c;
-    if (s) matchedSymptom = s;
+    const norm = normalizeRegionalExpressions(q, languageId, regionId);
+    const c = findBestDef(norm, CROP_DEFS);
+    const s = findBestDef(norm, SYMPTOM_DEFS);
+    if (c) matchedCropDef = c;
+    if (s) matchedSymptomDef = s;
 
-    if (/(కింది ఆకులపై|పై చిగుర్ల|మొత్తం మొక్కపై|ఆకులు ముడుచుకుంటున్నాయి)/i.test(q)) {
+    if (
+      pack.leafSpreadOptions.includes(q) ||
+      /(కింది ఆకులపై|పై చిగుర్ల|మొత్తం మొక్కపై|ఆకులు ముడుచుకుంటున్నాయి|lower older|top young|whole plant|கீழ் இலை|மேல் குருத்து|ಕೆಳಗಿನ ಎಲೆ|ಮೇಲಿನ ಕುಡಿ|താഴത്തെ ഇല|മുകളിലെ തളിരില)/i.test(
+        q
+      )
+    ) {
       leafSpread = q;
     }
-    if (/(నేల తడిగా|నేల ఎండిపోయి|చిన్న పురుగులు|తెలియదు)/i.test(q)) {
+
+    if (
+      pack.fieldConditionOptions.includes(q) ||
+      /(నేల తడిగా|నేల ఎండిపోయి|చిన్న పురుగులు|waterlogged|soil is wet|soil is very dry|ಮಣ್ಣು ಒದ್ದೆ|மண் ஈரமாக|മണ്ണ് നനഞ്ഞിരിക്കുന്നു)/i.test(
+        q
+      )
+    ) {
       fieldCondition = q;
     }
   }
 
+  const matchedCropLabel = matchedCropDef
+    ? getCropLabel(matchedCropDef, languageId)
+    : '';
+  const matchedSymptomLabel = matchedSymptomDef
+    ? getSymptomLabel(matchedSymptomDef, languageId)
+    : '';
+
   const collectedSummary = {
-    crop: matchedCrop?.label || '',
-    symptom: matchedSymptom?.label || '',
+    crop: matchedCropLabel,
+    symptom: matchedSymptomLabel,
     spread: leafSpread || '',
     fieldCondition: fieldCondition || '',
   };
 
-  const cropLabel = matchedCrop?.label || 'పంట సమస్య';
-  const cropSearchName = matchedCrop?.label || 'పంట';
+  const cropLabel = matchedCropLabel || pack.labels.diseaseTopic;
+  const agriLinks =
+    (OFFICIAL_LINKS_BY_LANGUAGE[languageId] || OFFICIAL_LINKS_BY_LANGUAGE.en).agri;
+
   const diseaseLinks = [
     {
-      title: `${cropSearchName} సమస్యపై వీడియో చూడండి (YouTube తెలుగు)`,
-      description: 'ఇలాంటి లక్షణాలను గుర్తించి సురక్షితంగా జాగ్రత్తలు తీసుకోవడం ఎలాగో చూడండి.',
+      title: `${cropLabel} — ${pack.labels.diseaseTopic} (YouTube)`,
+      description: cropLabel,
       url: `https://www.youtube.com/results?search_query=${encodeURIComponent(
-        `${cropSearchName} ${matchedSymptom?.label || 'సస్యరక్షణ'} తెలుగు`
+        `${cropLabel} ${matchedSymptomLabel || pack.labels.diseaseTopic}`
       )}`,
       type: 'video',
     },
-    ...OFFICIAL_AGRI_LINKS,
+    ...agriLinks,
   ];
 
   const completionResult = handleCompletionOption(
     farmerMessage,
-    collectedSummary,
     diseaseLinks,
-    slangId
+    languageId,
+    regionId
   );
   if (completionResult) {
     return {
@@ -840,14 +719,29 @@ function buildCropDiseaseTurn(farmerMessage, conversationHistory, slangId) {
     };
   }
 
-  if (!matchedCrop) {
-    const msg =
-      'మీ పంట సమస్య గురించి అర్థమైంది. మరింత సరైన సలహా ఇవ్వడానికి దయచేసి మీ పంట పేరు చెప్పండి.';
+  // Handle ambiguous colloquial expression gently before guessing a crop
+  if (!matchedCropDef) {
+    const ambiguity = detectAmbiguousRegionalTerm(farmerMessage, languageId);
+    if (ambiguity) {
+      return {
+        text: formatScreen(ambiguity.prompt),
+        voiceText: ambiguity.prompt,
+        speakingStyle: SPEECH_STYLES.CURIOUS,
+        cropLabel,
+        options: ambiguity.options,
+        links: [],
+        collectedSummary,
+        isConversationComplete: false,
+        shouldSaveToNotes: false,
+      };
+    }
+
     return {
-      text: formatTextInSlang(msg, slangId),
-      voiceText: msg,
+      text: formatScreen(p.diseaseAskCrop),
+      voiceText: p.diseaseAskCrop,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: ['వరి', 'మిర్చి', 'పత్తి', 'మొక్కజొన్న', 'వేరుశనగ'],
+      options: pack.cropOptions.slice(0, 5),
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -855,41 +749,29 @@ function buildCropDiseaseTurn(farmerMessage, conversationHistory, slangId) {
     };
   }
 
-  if (!matchedSymptom) {
-    const msg = `${matchedCrop.label} పంటలో మీకు ఏ మార్పు కనిపిస్తోంది?`;
+  if (!matchedSymptomDef) {
+    const msg = p.diseaseAskSymptom(matchedCropLabel);
     return {
-      text: formatTextInSlang(msg, slangId),
-      voiceText: msg,
-      cropLabel,
-      options: [
-        'ఆకులు పసుపుగా మారుతున్నాయి',
-        'ఆకులపై మచ్చలు ఉన్నాయి',
-        'మొక్క వాడిపోతోంది / ఎండిపోతోంది',
-        'పురుగులు కనిపిస్తున్నాయి',
-      ],
-      links: [],
-      collectedSummary,
-      isConversationComplete: false,
-      shouldSaveToNotes: false,
-    };
-  }
-
-  // Turn 1 with crop + symptom: short acknowledgement + one follow-up question
-  if (!leafSpread) {
-    const msg =
-      `అలానా? మీ ${matchedCrop.label} పంటలో ${matchedSymptom.label} కనిపిస్తున్నాయా?\n` +
-      'ఒక చిన్న విషయం చెప్పండి. ఇది ఎక్కువగా మొక్కలో ఎక్కడ కనిపిస్తోంది?';
-    return {
-      text: formatTextInSlang(msg, slangId),
+      text: formatScreen(msg),
       voiceText: msg,
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: [
-        'కింది ఆకులపై',
-        'పై చిగుర్ల ఆకులపై',
-        'మొత్తం మొక్కపై',
-        'ఆకులు ముడుచుకుంటున్నాయి',
-      ],
+      options: pack.symptomQuickOptions,
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (!leafSpread) {
+    const msg = p.diseaseAskSpread(matchedCropLabel, matchedSymptomLabel);
+    return {
+      text: formatScreen(msg),
+      voiceText: msg,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: pack.leafSpreadOptions,
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -898,18 +780,12 @@ function buildCropDiseaseTurn(farmerMessage, conversationHistory, slangId) {
   }
 
   if (!fieldCondition) {
-    const msg = 'అర్థమైంది.\nపొలంలో నేల పరిస్థితి మరియు ఆకుల అడుగు భాగం ఎలా ఉంది?';
     return {
-      text: formatTextInSlang(msg, slangId),
-      voiceText: msg,
+      text: formatScreen(p.diseaseAskCondition),
+      voiceText: p.diseaseAskCondition,
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel,
-      options: [
-        'నేల తడిగా / నీరు నిల్వ ఉంది',
-        'నేల బాగా ఎండిపోయి ఉంది',
-        'ఆకుల కింద చిన్న పురుగులు ఉన్నాయి',
-        'తెలియదు',
-      ],
+      options: pack.fieldConditionOptions,
       links: [],
       collectedSummary,
       isConversationComplete: false,
@@ -917,25 +793,19 @@ function buildCropDiseaseTurn(farmerMessage, conversationHistory, slangId) {
     };
   }
 
-  // Final cautious safe guidance + links + completion prompt
-  const text =
-    `మీ ${matchedCrop.label} పంట వివరాల ఆధారంగా (${matchedSymptom.label}, ${leafSpread}, ${fieldCondition}) ప్రాథమిక జాగ్రత్తలు:\n\n` +
-    '1. పొలంలో ఎక్కువ నీరు నిల్వ ఉంటే బయటకు పంపండి; నేల ఎండిపోయి ఉంటే ఉదయం లేదా సాయంత్రం తేలికపాటి తడి ఇవ్వండి.\n' +
-    '2. తీవ్రంగా దెబ్బతిన్న ఆకులను వేరు చేసి పొలం బయట పడేయండి మరియు కలుపు శుభ్రం చేయండి.\n' +
-    '3. ఖచ్చితమైన నిర్ధారణ మరియు సురక్షిత మందు/ఎరువు మోతాదు కోసం సమీప రైతు సేవా కేంద్రం (RSK) లేదా స్థానిక వ్యవసాయ అధికారికి ఆకును చూపించండి.\n\n' +
-    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
-
-  const voiceText =
-    `సరే అండీ. పొలంలో నీటి నిల్వ లేకుండా చూసి, దెబ్బతిన్న ఆకులను వేరు చేయండి.\n` +
-    'ఖచ్చితమైన మందు మోతాదు కోసం సమీప రైతు సేవా కేంద్రంలో ఆకును చూపించడం మంచిది.\n' +
-    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
-
   return {
-    text: formatTextInSlang(text, slangId),
-    voiceText,
+    text: formatScreen(
+      p.diseaseFinalScreen(
+        matchedCropLabel,
+        matchedSymptomLabel,
+        leafSpread,
+        fieldCondition
+      )
+    ),
+    voiceText: p.diseaseFinalVoice,
     speakingStyle: SPEECH_STYLES.CAUTIOUS,
     cropLabel,
-    options: COMPLETION_OPTIONS,
+    options: pack.completionOptions,
     links: diseaseLinks,
     collectedSummary,
     isConversationComplete: false,
@@ -945,29 +815,56 @@ function buildCropDiseaseTurn(farmerMessage, conversationHistory, slangId) {
 
 /**
  * Generates interactive multi-turn agricultural advice, suggested answer chips,
- * concise spoken Telugu text, official links, and structured summary for Notes.
+ * concise spoken output (`voiceText`), official links, and structured summary.
+ *
+ * Accepts either legacy `(msg, history, slangId)` or options object
+ * `(msg, history, { languageId, regionId })`.
  */
 export function getAgriculturalAdviceWithMeta(
   farmerMessage,
   conversationHistory = [],
-  slangId = 'coastal'
+  regionOrOptions = 'indian_english'
 ) {
+  let languageId = 'te';
+  let regionId = 'coastal';
+
+  if (regionOrOptions && typeof regionOrOptions === 'object') {
+    languageId = normalizeLanguageId(regionOrOptions.languageId || 'en');
+    regionId = getRegionMeta(languageId, regionOrOptions.regionId).regionId;
+  } else {
+    // Legacy signature support: if caller passes a Telugu slangId string directly, default language to 'te'
+    const rawStr = typeof regionOrOptions === 'string' ? regionOrOptions : 'coastal';
+    languageId =
+      ['en', 'te', 'ta', 'kn', 'ml'].includes(rawStr)
+        ? rawStr
+        : ['coastal', 'rayalaseema', 'uttarandhra', 'telangana', 'standard'].includes(
+              rawStr
+            )
+          ? 'te'
+          : 'en';
+    regionId = getRegionMeta(languageId, rawStr).regionId;
+  }
+
+  const pack = getAssistantLocalePack(languageId);
+  const p = pack.phrases;
   const cleaned = (farmerMessage || '').trim();
-  const normalized = normalizeRegionalExpressions(cleaned, slangId);
+  const normalized = normalizeRegionalExpressions(cleaned, languageId, regionId);
   const { primaryIntent, secondaryIntents } = classifyAgriculturalIntent(
     normalized,
     conversationHistory
   );
 
   if (!cleaned) {
-    const msg =
-      'దయచేసి మీ పంట సమస్య లేదా మీకు కావలసిన సమాచారాన్ని తెలుగులో చెప్పండి.';
     return {
+      languageId,
+      regionId,
+      originalTranscript: '',
       intent: INTENTS.GENERAL_AGRICULTURE,
       secondaryIntents: [],
-      text: formatTextInSlang(msg, slangId),
-      voiceText: msg,
-      cropLabel: 'సాధారణ సలహా',
+      text: formatTextInRegionalSlang(p.emptyPrompt, languageId, regionId),
+      voiceText: p.emptyPrompt,
+      speakingStyle: SPEECH_STYLES.FRIENDLY,
+      cropLabel: pack.labels.generalCrop,
       options: [],
       links: [],
       collectedSummary: {},
@@ -980,10 +877,14 @@ export function getAgriculturalAdviceWithMeta(
     const result = buildCompensationTurn(
       cleaned,
       conversationHistory,
-      slangId,
+      languageId,
+      regionId,
       secondaryIntents.includes(INTENTS.CROP_DISEASE)
     );
     return {
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
       intent: primaryIntent,
       secondaryIntents,
       ...result,
@@ -994,9 +895,13 @@ export function getAgriculturalAdviceWithMeta(
     const result = buildGovernmentSchemesTurn(
       cleaned,
       conversationHistory,
-      slangId
+      languageId,
+      regionId
     );
     return {
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
       intent: primaryIntent,
       secondaryIntents,
       ...result,
@@ -1004,45 +909,55 @@ export function getAgriculturalAdviceWithMeta(
   }
 
   if (primaryIntent === INTENTS.CROP_DISEASE) {
-    const result = buildCropDiseaseTurn(cleaned, conversationHistory, slangId);
+    const result = buildCropDiseaseTurn(
+      cleaned,
+      conversationHistory,
+      languageId,
+      regionId
+    );
     return {
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
       intent: primaryIntent,
       secondaryIntents,
       ...result,
     };
   }
 
-  // GENERAL_AGRICULTURE completion or starter guidance
+  const agriLinks =
+    (OFFICIAL_LINKS_BY_LANGUAGE[languageId] || OFFICIAL_LINKS_BY_LANGUAGE.en).agri;
+
   const completionResult = handleCompletionOption(
     cleaned,
-    {},
-    OFFICIAL_AGRI_LINKS,
-    slangId
+    agriLinks,
+    languageId,
+    regionId
   );
   if (completionResult) {
     return {
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
       intent: primaryIntent,
       secondaryIntents,
-      cropLabel: 'సాధారణ వ్యవసాయం',
+      cropLabel: pack.labels.agriGeneral,
       collectedSummary: {},
       ...completionResult,
     };
   }
 
-  const starterMsg =
-    'నమస్కారం! నేను రైతు మిత్రను.\nమీ పంట గురించి ఏమైనా సందేహం ఉందా? చెప్పండి, కలిసి చూద్దాం.';
   return {
+    languageId,
+    regionId,
+    originalTranscript: cleaned,
     intent: primaryIntent,
     secondaryIntents,
-    text: formatTextInSlang(starterMsg, slangId),
-    voiceText: starterMsg,
+    text: formatTextInRegionalSlang(p.starterText, languageId, regionId),
+    voiceText: p.starterVoice,
     speakingStyle: SPEECH_STYLES.FRIENDLY,
-    cropLabel: 'రైతు మిత్ర',
-    options: [
-      'పంట ఆకులు / పురుగుల సమస్య',
-      'వర్షం వల్ల పంట నష్టం / నష్టపరిహారం',
-      'ప్రభుత్వ సబ్సిడీలు / పథకాలు',
-    ],
+    cropLabel: pack.labels.assistantName,
+    options: pack.starterOptions,
     links: [],
     collectedSummary: {},
     isConversationComplete: false,
@@ -1053,8 +968,11 @@ export function getAgriculturalAdviceWithMeta(
 export function getAgriculturalAdvice(
   farmerMessage,
   conversationHistory = [],
-  slangId = 'coastal'
+  regionOrOptions = 'coastal'
 ) {
-  return getAgriculturalAdviceWithMeta(farmerMessage, conversationHistory, slangId)
-    .text;
+  return getAgriculturalAdviceWithMeta(
+    farmerMessage,
+    conversationHistory,
+    regionOrOptions
+  ).text;
 }

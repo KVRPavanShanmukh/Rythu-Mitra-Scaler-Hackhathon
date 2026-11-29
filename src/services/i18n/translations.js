@@ -1,0 +1,1143 @@
+/**
+ * Full UI Translation Catalog for Rythu Mitra (English, Telugu, Tamil, Kannada, Malayalam).
+ * Every screen label, error message, TTS/ASR notice, confirmation dialog, and tab label
+ * resolves from this module based on the farmer's explicitly chosen language.
+ */
+
+import { getLanguageConfig, normalizeLanguageId } from './languageConfig.js';
+
+export const UI_TRANSLATIONS = {
+  en: {
+    appName: 'Rythu Mitra',
+    appTagline: "Your Crop's Friend Across South India",
+    loading: 'Loading Rythu Mitra...',
+    freeBadge: '100% Free Service — No password or external API key needed',
+
+    navAria: 'Main sections',
+    tabs: {
+      speak: 'Speak',
+      history: 'History',
+      notes: 'Notes',
+    },
+
+    header: {
+      switchFarmerTitle: 'Switch Farmer ID',
+      changeRegionTitle: 'Change Language & Region',
+      newConversation: 'New Chat',
+      newConversationAria: 'Start a new conversation',
+      languageSelectorLabel: 'Language',
+      useLocationBtn: 'Use my location to suggest my language',
+      locatingBtn: 'Checking region...',
+    },
+
+    locationPrompt: {
+      askUseStateLanguage: (stateName, langNative) =>
+        `We noticed that you may be in ${stateName}. Would you like to use ${langNative}?`,
+      yesUseLanguage: (langNative) => `Yes, use ${langNative}`,
+      noContinueEnglish: 'No, continue in English',
+      chooseAnother: 'Choose another language',
+      ambiguousTitle: (stateName) =>
+        stateName
+          ? `You seem to be near a multilingual/border area (${stateName}). Please choose the language you are most comfortable speaking.`
+          : 'Could not clearly determine one regional language. Please choose your preferred language manually.',
+      permissionDeniedNotice:
+        'Location permission was declined. Continuing normally in English — you can select any language anytime.',
+      unavailableNotice:
+        'Location is unavailable on this device. Continuing normally in English — you can choose a language below.',
+      privacyNote:
+        'Optional: Approximate location is checked locally only when requested and exact GPS coordinates are never saved or sent.',
+    },
+
+    setup: {
+      chooseLangHeading: 'Choose your preferred language',
+      chooseLangSub:
+        'Rythu Mitra starts in English by default. Pick your language or stay in English.',
+      newFarmerTitle: 'Get a New Farmer ID',
+      newFarmerDesc:
+        'Receive a unique 5 or 6 digit ID stored in this browser to keep your questions and Notes saved.',
+      createRandomBtn: 'Create Random Farmer ID',
+      orCustomLabel: 'Or enter a custom 5–6 digit ID:',
+      customPlaceholder: 'e.g. 48291',
+      createBtn: 'Create',
+      existingTitle: 'Already have a Farmer ID?',
+      existingPlaceholder: 'Enter your 5 or 6 digit ID',
+      openBtn: 'Open',
+      reassignedNotice: (oldId, newId) =>
+        `ID (${oldId}) was already assigned to another farmer, so a unique new ID ${newId} has been assigned to you.`,
+      yourFarmerIdLabel: 'Your Farmer ID (please note it down):',
+      regionHeading: 'Choose your regional farming vocabulary context',
+      regionSub:
+        'Optional regional vocabulary helps us understand local crop and pest words. (Neural voice uses standard regional pronunciation.)',
+      continueBtn: 'Continue to Assistant',
+      errors: {
+        randomFailed: 'Could not generate a new Farmer ID.',
+        registerFailed: 'Could not register this Farmer ID.',
+        notFound: 'No account found with this Farmer ID.',
+        saveRegionFailed: 'Could not save your region preference.',
+      },
+    },
+
+    welcome: {
+      promptHeading: 'Ask about your crop issue or scheme in your language',
+      promptHint:
+        'Tap the mic, speak naturally, review your text, then confirm to send.',
+    },
+
+    mic: {
+      start: 'Speak',
+      stop: 'Stop',
+      startAria: 'Start speaking',
+      stopAria: 'Stop recording',
+      listeningBadge: 'Listening continuously...',
+      readyBadge: 'Microphone ready',
+      processingBadge: 'Preparing response...',
+      retryBtn: 'Try again',
+      expectingLangLabel: (nativeName, locale) =>
+        `Speech recognition language: ${nativeName} (${locale})`,
+      districtClaimNote:
+        'Voice input recognizes your selected language locale; local farming terms are understood via regional vocabulary.',
+      errors: {
+        PERMISSION_DENIED:
+          'Microphone permission is needed. Please allow microphone access in your browser settings.',
+        NO_SPEECH: 'No speech detected. Please speak clearly and try again.',
+        UNCLEAR_SPEECH:
+          'Background noise made the words unclear. Please try again from a quieter spot or type below.',
+        UNSUPPORTED:
+          'Speech recognition is not supported for this browser/locale. Please type your message below.',
+        LOCALE_UNSUPPORTED:
+          'This browser does not support voice recognition for the selected language. You can type below instead.',
+        MIC_BUSY:
+          'Microphone is currently busy. Please wait a moment and try again.',
+        RECOGNITION_ERROR:
+          'Could not recognize voice cleanly. Please try again or type below.',
+        LOW_CONFIDENCE:
+          'Background noise may have affected a few words. Please review and edit the text before confirming.',
+      },
+    },
+
+    verifier: {
+      listeningHint:
+        'Listening... Your words appear here. Tap "Confirm & Send" when ready.',
+      reviewHint: 'Review your question — edit if needed, then send.',
+      placeholderListening:
+        'Speak now... Recording stays active across short pauses.',
+      inputAria: 'Review and edit your spoken question',
+      nowSpeakingPrefix: 'Hearing now:',
+      continuousNote:
+        'Recording stays active until you pause/stop or tap Confirm & Send.',
+      editNote:
+        'Listen back with "Listen" or edit above before sending.',
+      clearAndRetry: 'Clear & Speak Again',
+      confirmAndSend: 'Confirm & Send',
+    },
+
+    fallbackInput: {
+      toggleBtn: 'Or type instead',
+      placeholder: 'Type your crop question or farming query here...',
+      inputAria: 'Type your crop question',
+      sendAria: 'Send message',
+    },
+
+    speaker: {
+      listen: 'Listen',
+      replay: 'Replay',
+      stop: 'Stop',
+      preparing: 'Preparing voice...',
+      stopAria: 'Stop voice playback',
+      speakingPrefix: (nativeName) => `Speaking in ${nativeName}...`,
+    },
+
+    tts: {
+      UNSUPPORTED:
+        'Voice playback is unavailable in this browser. Please read the advice shown above.',
+      NO_REGIONAL_VOICE: (nativeName) =>
+        `No ${nativeName} voice is available in this browser, and the neural voice server could not be reached. Please read the response on screen.`,
+      FALLBACK_NOTICE: (nativeName) =>
+        `Neural voice server is unreachable, using your browser's ${nativeName} voice instead (sound quality may be more robotic).`,
+      AUTOPLAY_BLOCKED:
+        'Browser blocked automatic audio playback. Tap "Listen" to hear the response.',
+      PLAYBACK_FAILED:
+        'Could not play audio right now. Please read the advice on screen.',
+    },
+
+    assistantView: {
+      farmerLabel: 'You',
+      assistantLabel: 'Rythu Mitra',
+      chooseOptionHint:
+        'Choose an answer below (or speak / type your reply):',
+      officialLinksTitle: 'Official Websites & Reference Links:',
+      saveToNotesBtn: 'Save to Notes',
+      savedToNotesBtn: 'Saved in Notes',
+      sidePanelTitle: 'Speak or Type Your Reply',
+      sidePanelSub: 'Continuous recording until you verify and send',
+      newChatBtn: 'New Conversation',
+      languageBadge: (langName, regionLabel) =>
+        regionLabel ? `${langName} • ${regionLabel}` : langName,
+    },
+
+    history: {
+      title: 'Past Conversations',
+      subtitle:
+        'Review previous conversations in their original language or continue them anytime',
+      clearAllBtn: 'Clear History',
+      localNotice:
+        'Note: Your Farmer ID, conversation history, and Notes are stored only in this browser on this device. Clearing browser storage will remove them.',
+      emptyTitle: 'No saved conversations yet',
+      emptyDesc:
+        'Every question and answer session will be saved here automatically in the language it was held in.',
+      speakNowBtn: 'Start Speaking Now',
+      firstQuestionLabel: 'First question:',
+      latestAnswerLabel: 'Latest response:',
+      questionsCount: (count) => `${count} turns`,
+      savedInNotes: 'In Notes',
+      saveNote: 'Save Note',
+      openBtn: 'Open',
+      continueBtn: 'Continue',
+      originalLangTag: (nativeName) => `Saved in ${nativeName}`,
+      today: 'Today',
+      yesterday: 'Yesterday',
+      intents: {
+        CROP_LOSS_COMPENSATION: 'Crop Loss Compensation / Relief',
+        GOVERNMENT_SCHEMES: 'Government Schemes / Subsidies',
+        CROP_DISEASE: 'Crop Pest & Disease Care',
+        GENERAL_AGRICULTURE: 'General Farming Guidance',
+      },
+    },
+
+    notes: {
+      title: 'My Crop Notes',
+      subtitle:
+        'Save Rythu Mitra recommendations and your own field tasks here',
+      localNotice:
+        'Note: Notes are saved locally in this browser only. No cloud sync or external account is used.',
+      addTitle: 'Write or dictate a new note',
+      dictateStart: 'Dictate Note',
+      dictateStop: 'Stop Recording',
+      dictatingPrefix: 'Listening...',
+      dictatingPrompt: 'Speak your note',
+      placeholder: 'Example: Check drainage channels in paddy field tomorrow morning...',
+      inputAria: 'New note details',
+      saveBtn: 'Save Note',
+      emptyTitle: 'No Notes Saved Yet',
+      emptyDesc:
+        'Tap "Save to Notes" inside any conversation or add a personal farm note above.',
+      aiSource: 'Rythu Mitra Advice',
+      farmerSource: 'My Farm Note',
+      questionPrefix: 'Question:',
+      saveEditBtn: 'Save',
+      cancelBtn: 'Cancel',
+      editBtn: 'Edit',
+      deleteBtn: 'Delete',
+      cropTags: ['Paddy', 'Chilli', 'Cotton', 'Groundnut', 'Maize', 'Other'],
+    },
+  },
+
+  te: {
+    appName: 'రైతు మిత్ర',
+    appTagline: 'మీ పంటకు మీ స్నేహితుడు',
+    loading: 'రైతు మిత్ర లోడ్ అవుతోంది...',
+    freeBadge: '100% ఉచిత సేవ — లాగిన్ లేదా API కీ అవసరం లేదు',
+
+    navAria: 'ప్రధాన విభాగాలు',
+    tabs: {
+      speak: 'మాట్లాడండి',
+      history: 'పాత చరిత్ర',
+      notes: 'నా నోట్స్',
+    },
+
+    header: {
+      switchFarmerTitle: 'రైతు ఐడీ మార్చండి',
+      changeRegionTitle: 'భాష & ప్రాంతం మార్చండి',
+      newConversation: 'కొత్త సంభాషణ',
+      newConversationAria: 'కొత్త సంభాషణ ప్రారంభించండి',
+      languageSelectorLabel: 'భాష',
+      useLocationBtn: 'నా ప్రాంతం బట్టి భాషను సూచించండి',
+      locatingBtn: 'ప్రాంతం చూస్తున్నాము...',
+    },
+
+    locationPrompt: {
+      askUseStateLanguage: (stateName, langNative) =>
+        `మీరు ${stateName} ప్రాంతంలో ఉన్నట్లు తెలుస్తోంది. మీరు ${langNative} భాషను వాడాలనుకుంటున్నారా?`,
+      yesUseLanguage: (langNative) => `అవును, ${langNative} వాడండి`,
+      noContinueEnglish: 'వద్దు, English లోనే కొనసాగండి',
+      chooseAnother: 'వేరే భాష ఎంచుకోండి',
+      ambiguousTitle: (stateName) =>
+        stateName
+          ? `మీరు బహుభాషా / సరిహద్దు ప్రాంతంలో (${stateName}) ఉన్నారు. దయచేసి మీకు అనువైన భాషను మీరే ఎంచుకోండి.`
+          : 'ఒక భాషను ఖచ్చితంగా నిర్ణయించలేకపోయాము. దయచేసి మీ భాషను ఎంచుకోండి.',
+      permissionDeniedNotice:
+        'లొకేషన్ అనుమతి ఇవ్వలేదు. సమస్య లేదు — మీరు ఎప్పుడైనా పైనుండి భాష మార్చుకోవచ్చు.',
+      unavailableNotice:
+        'ఈ డివైజ్‌లో లొకేషన్ అందుబాటులో లేదు. మీరు కింద నుండి భాషను ఎంచుకోవచ్చు.',
+      privacyNote:
+        'ఐచ్ఛికం: మీరు అడిగినప్పుడు మాత్రమే రాష్ట్ర అంచనా కోసం చూస్తాము; ఖచ్చితమైన GPS కోఆర్డినేట్లను ఎక్కడా సేవ్ చేయము లేదా బయటకు పంపము.',
+    },
+
+    setup: {
+      chooseLangHeading: 'మీ భాషను ఎంచుకోండి',
+      chooseLangSub:
+        'డిఫాల్ట్‌గా English ఉంటుంది. మీకు కావాలంటే తెలుగు లేదా ఇతర దక్షిణ భారత భాషను ఎంచుకోవచ్చు.',
+      newFarmerTitle: 'కొత్త రైతు ఐడీ పొందండి',
+      newFarmerDesc:
+        'మీకు ప్రత్యేకమైన 5 లేదా 6 అంకెల ఐడీ ఇస్తాము. దీనితో మీ పాత ప్రశ్నలు, నోట్స్ ఇదే బ్రౌజర్‌లో భద్రంగా ఉంటాయి.',
+      createRandomBtn: 'కొత్త ఐడీ తయారు చేయండి (Random ID)',
+      orCustomLabel: 'లేదా మీకు నచ్చిన 5–6 అంకెల ఐడీ ఇవ్వండి:',
+      customPlaceholder: 'ఉదా: 48291',
+      createBtn: 'సృష్టించు',
+      existingTitle: 'ఇప్పటికే మీ దగ్గర రైతు ఐడీ ఉందా?',
+      existingPlaceholder: 'మీ 5 లేదా 6 అంకెల ఐడీ నమోదు చేయండి',
+      openBtn: 'తెరవండి',
+      reassignedNotice: (oldId, newId) =>
+        `మీరు ఇచ్చిన ఐడీ (${oldId}) ఇప్పటికే వేరే రైతుకు ఉంది. అందుకే మీకు ప్రత్యేకమైన కొత్త ఐడీ ${newId} ఇవ్వబడింది.`,
+      yourFarmerIdLabel: 'మీ రైతు ఐడీ (గుర్తుంచుకోండి):',
+      regionHeading: 'మీ ప్రాంతం / తెలుగు యాసను ఎంచుకోండి',
+      regionSub:
+        'మీ స్థానిక పంట పదాలు అర్థం చేసుకోవడానికి మీ ప్రాంతం ఉపయోగపడుతుంది. (వాయిస్ మాత్రం స్పష్టమైన ప్రామాణిక తెలుగులో వస్తుంది.)',
+      continueBtn: 'సహాయకుడిని ప్రారంభించండి',
+      errors: {
+        randomFailed: 'కొత్త ఐడీ తయారు చేయలేకపోయాము.',
+        registerFailed: 'ఐడీ నమోదు చేయలేకపోయాము.',
+        notFound: 'ఈ ఐడీతో ఖాతా కనిపించలేదు.',
+        saveRegionFailed: 'ప్రాంతం వివరాలు సేవ్ చేయలేకపోయాము.',
+      },
+    },
+
+    welcome: {
+      promptHeading: 'మీ పంట సమస్యను తెలుగులో చెప్పండి',
+      promptHint:
+        'మైక్ నొక్కి మాట్లాడండి, వాక్యాన్ని సరిచూసి “నిర్ధారించి పంపండి” నొక్కండి.',
+    },
+
+    mic: {
+      start: 'మాట్లాడండి',
+      stop: 'ఆపండి',
+      startAria: 'మాట్లాడండి',
+      stopAria: 'రికార్డింగ్ ఆపండి',
+      listeningBadge: 'వింటున్నాను...',
+      readyBadge: 'మైక్రోఫోన్ సిద్ధంగా ఉంది',
+      processingBadge: 'సమాధానం సిద్ధం చేస్తున్నాను...',
+      retryBtn: 'మళ్లీ ప్రయత్నించండి',
+      expectingLangLabel: (nativeName, locale) =>
+        `వాయిస్ గుర్తింపు భాష: ${nativeName} (${locale})`,
+      districtClaimNote:
+        'బ్రౌజర్ వాయిస్ గుర్తింపు భాష స్థాయిలో (${locale}) పనిచేస్తుంది; యాస పదాలు ప్రత్యేక పదకోశంతో అర్థం చేసుకుంటాము.',
+      errors: {
+        PERMISSION_DENIED:
+          'మైక్రోఫోన్ అనుమతి ఇవ్వండి. మీ బ్రౌజర్ సెట్టింగ్స్‌లో అనుమతించండి.',
+        NO_SPEECH: 'మీ మాటలు వినిపించలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.',
+        UNCLEAR_SPEECH:
+          'శబ్దం వల్ల మాట స్పష్టంగా అర్థం కాలేదు. నిశ్శబ్దంగా ఉన్న చోట నుండి మళ్లీ ప్రయత్నించండి.',
+        UNSUPPORTED:
+          'మీ బ్రౌజర్‌లో వాయిస్ సపోర్ట్ అందుబాటులో లేదు. దయచేసి టైప్ చేసి పంపండి.',
+        LOCALE_UNSUPPORTED:
+          'ఈ బ్రౌజర్ ఎంచుకున్న భాష వాయిస్ గుర్తింపుకు సహకరించడం లేదు. దయచేసి టైప్ చేయండి.',
+        MIC_BUSY:
+          'మైక్రోఫోన్ ప్రస్తుతం ఉపయోగంలో ఉంది. కొద్దిసేపటి తర్వాత ప్రయత్నించండి.',
+        RECOGNITION_ERROR:
+          'వాయిస్ గుర్తించడంలో సమస్య వచ్చింది. మళ్లీ ప్రయత్నించండి.',
+        LOW_CONFIDENCE:
+          'చుట్టుపక్కల శబ్దం వల్ల కొన్ని మాటలు స్పష్టంగా లేకపోవచ్చు. కింద ఉన్న వాక్యాన్ని సరిచూసి అవసరమైతే మార్చండి.',
+      },
+    },
+
+    verifier: {
+      listeningHint:
+        'వింటున్నాను... మీరు మాట్లాడినది ఇక్కడ వస్తుంది. పూర్తయ్యాక “నిర్ధారించి పంపండి” నొక్కండి',
+      reviewHint: 'సరిచూసుకోండి — అవసరమైతే మార్చి పంపండి',
+      placeholderListening:
+        'తెలుగులో మాట్లాడండి... మీరు చెప్పిన వాక్యం ఇక్కడ సిద్ధమవుతుంది.',
+      inputAria: 'మీరు చెప్పిన మాటను సరిచూసుకోండి',
+      nowSpeakingPrefix: 'ఇప్పుడు మాట్లాడుతున్నది:',
+      continuousNote:
+        'మీరు ఆగినా రికార్డింగ్ ఆగదు. మాట సరిగ్గా ఉంటే “నిర్ధారించి పంపండి” నొక్కండి.',
+      editNote:
+        'మాట సరైనదో లేదో “వినండి” నొక్కి విని చూడండి. సరిగ్గా ఉంటే “నిర్ధారించి పంపండి” నొక్కండి.',
+      clearAndRetry: 'చెరిపి మళ్లీ చెప్పు',
+      confirmAndSend: 'నిర్ధారించి పంపండి',
+    },
+
+    fallbackInput: {
+      toggleBtn: 'లేదా టైప్ చేయండి',
+      placeholder: 'మీ పంట సమస్యను ఇక్కడ టైప్ చేయండి...',
+      inputAria: 'మీ పంట సమస్యను టైప్ చేయండి',
+      sendAria: 'పంపండి',
+    },
+
+    speaker: {
+      listen: 'వినండి',
+      replay: 'మళ్లీ వినండి',
+      stop: 'ఆపండి',
+      preparing: 'సిద్ధమవుతోంది...',
+      stopAria: 'మాటను ఆపండి',
+      speakingPrefix: (nativeName) => `${nativeName}లో వినిపిస్తోంది...`,
+    },
+
+    tts: {
+      UNSUPPORTED:
+        'ఈ బ్రౌజర్‌లో వాయిస్ సదుపాయం లేదు. దయచేసి పై సలహాను చదవండి.',
+      NO_REGIONAL_VOICE: (nativeName) =>
+        `మీ బ్రౌజర్‌లో ${nativeName} వాయిస్ లేదు, న్యూరల్ వాయిస్ సర్వర్ కూడా అందలేదు. దయచేసి తెరపై ఉన్న సమాధానాన్ని చదవండి.`,
+      FALLBACK_NOTICE: (nativeName) =>
+        `సహజ ${nativeName} వాయిస్ సర్వర్ అందుబాటులో లేకపోవడంతో బ్రౌజర్ సాధారణ వాయిస్ వాడుతున్నాము.`,
+      AUTOPLAY_BLOCKED:
+        'ఆటోమేటిక్ వాయిస్‌ను బ్రౌజర్ నిలిపింది. వినడానికి “వినండి” బటన్ నొక్కండి.',
+      PLAYBACK_FAILED:
+        'వాయిస్ ప్లే చేయలేకపోయాము. దయచేసి పై సలహాను చదవండి.',
+    },
+
+    assistantView: {
+      farmerLabel: 'మీరు',
+      assistantLabel: 'రైతు మిత్ర',
+      chooseOptionHint: 'సమాధానం ఎంచుకోండి (లేదా మాట్లాడి / టైప్ చేసి చెప్పండి):',
+      officialLinksTitle: 'అధికారిక వెబ్సైట్లు మరియు సమాచార లింకులు:',
+      saveToNotesBtn: 'నోట్స్లో సేవ్ చేయండి',
+      savedToNotesBtn: 'నోట్స్లో సేవ్ అయింది',
+      sidePanelTitle: 'మాట్లాడి లేదా టైప్ చేసి సమాధానం చెప్పండి',
+      sidePanelSub: 'రికార్డింగ్ మీ నిర్ణయం వరకు కొనసాగుతుంది',
+      newChatBtn: 'కొత్త సంభాషణ',
+      languageBadge: (langName, regionLabel) =>
+        regionLabel ? `${langName} • ${regionLabel}` : langName,
+    },
+
+    history: {
+      title: 'పాత సంభాషణల చరిత్ర',
+      subtitle:
+        'మీ పాత సంభాషణలను వాటి అసలు భాషలోనే చూసి, మళ్లీ తెరిచి కొనసాగించవచ్చు',
+      clearAllBtn: 'చరిత్ర తొలగించు',
+      localNotice:
+        'గమనిక: మీ రైతు ఐడీ, పాత సంభాషణలు మరియు నోట్స్ ఈ బ్రౌజర్‌లో మాత్రమే భద్రపరచబడతాయి.',
+      emptyTitle: 'ఇంకా పాత చరిత్ర లేదు',
+      emptyDesc:
+        'మీరు అడిగిన ప్రతి సంభాషణ ఇక్కడ భద్రపరచబడుతుంది.',
+      speakNowBtn: 'ఇప్పుడే మాట్లాడండి',
+      firstQuestionLabel: 'మొదటి ప్రశ్న:',
+      latestAnswerLabel: 'చివరి సమాధానం:',
+      questionsCount: (count) => `${count} ప్రశ్నలు`,
+      savedInNotes: 'నోట్స్లో ఉంది',
+      saveNote: 'నోట్ చేసుకోండి',
+      openBtn: 'తెరవండి',
+      continueBtn: 'కొనసాగించండి',
+      originalLangTag: (nativeName) => `${nativeName}లో భద్రపరిచాము`,
+      today: 'ఈ రోజు',
+      yesterday: 'నిన్న',
+      intents: {
+        CROP_LOSS_COMPENSATION: 'పంట నష్టపరిహారం / సహాయం',
+        GOVERNMENT_SCHEMES: 'ప్రభుత్వ పథకాలు / సబ్సిడీ',
+        CROP_DISEASE: 'పంట సమస్య / సస్యరక్షణ',
+        GENERAL_AGRICULTURE: 'సాధారణ వ్యవసాయ సలహా',
+      },
+    },
+
+    notes: {
+      title: 'నా పంట నోట్స్',
+      subtitle:
+        'రైతు మిత్ర చెప్పిన సలహాలు మరియు మీ పొలం పనుల వివరాలను ఇక్కడ భద్రపరచుకోండి',
+      localNotice:
+        'గమనిక: మీ నోట్స్ ఈ బ్రౌజర్ మరియు డివైజ్‌లో మాత్రమే సేవ్ అవుతాయి.',
+      addTitle: 'కొత్త నోట్ రాయండి లేదా మాట్లాడండి',
+      dictateStart: 'మాట్లాడి నోట్ రాయండి',
+      dictateStop: 'రికార్డింగ్ ఆపండి',
+      dictatingPrefix: 'వింటున్నాను...',
+      dictatingPrompt: 'మీ నోట్ చెప్పండి',
+      placeholder: 'ఉదాహరణ: రేపు ఉదయం పొలంలో నీటి కాలువలు సరిచేయాలి...',
+      inputAria: 'కొత్త నోట్ వివరాలు',
+      saveBtn: 'నోట్ సేవ్ చేయండి',
+      emptyTitle: 'ఇంకా నోట్స్ ఏమీ సేవ్ చేయలేదు',
+      emptyDesc:
+        'సలహాపై ఉన్న “నోట్స్‌లో సేవ్ చేయండి” బటన్ నొక్కండి లేదా పైన కొత్త నోట్ రాయండి.',
+      aiSource: 'రైతు మిత్ర సలహా',
+      farmerSource: 'నా స్వంత నోట్',
+      questionPrefix: 'ప్రశ్న:',
+      saveEditBtn: 'సేవ్ చేయండి',
+      cancelBtn: 'రద్దు',
+      editBtn: 'సవరించు',
+      deleteBtn: 'తొలగించు',
+      cropTags: ['వరి', 'మిర్చి', 'పత్తి', 'వేరుశనగ', 'మొక్కజొన్న', 'ఇతర'],
+    },
+  },
+
+  ta: {
+    appName: 'ரைது மித்ரா',
+    appTagline: 'உங்கள் பயிருக்கு உற்ற நண்பன்',
+    loading: 'ரைது மித்ரா திறக்கிறது...',
+    freeBadge: '100% இலவச சேவை — உள்நுழைவு அல்லது API சாவி தேவையில்லை',
+
+    navAria: 'முக்கிய பிரிவுகள்',
+    tabs: {
+      speak: 'பேசவும்',
+      history: 'வரலாறு',
+      notes: 'குறிப்புகள்',
+    },
+
+    header: {
+      switchFarmerTitle: 'விவசாயி எண் மாற்றவும்',
+      changeRegionTitle: 'மொழி & பகுதி மாற்றவும்',
+      newConversation: 'புதிய உரையாடல்',
+      newConversationAria: 'புதிய உரையாடலைத் தொடங்கவும்',
+      languageSelectorLabel: 'மொழி',
+      useLocationBtn: 'என் பகுதிக்கேற்ற மொழியைப் பரிந்துரைக்கவும்',
+      locatingBtn: 'பகுதியை சரிபார்க்கிறது...',
+    },
+
+    locationPrompt: {
+      askUseStateLanguage: (stateName, langNative) =>
+        `நீங்கள் ${stateName} பகுதியில் இருப்பதாகத் தெரிகிறது. ${langNative} மொழியைப் பயன்படுத்த விரும்புகிறீர்களா?`,
+      yesUseLanguage: (langNative) => `ஆம், ${langNative} பயன்படுத்து`,
+      noContinueEnglish: 'வேண்டாம், English-ல் தொடரவும்',
+      chooseAnother: 'வேறு மொழியைத் தேர்ந்தெடு',
+      ambiguousTitle: (stateName) =>
+        stateName
+          ? `நீங்கள் பல மொழிப் பகுதியில் (${stateName}) உள்ளீர்கள். தயவுசெய்து உங்கள் விருப்ப மொழியைத் தேர்ந்தெடுக்கவும்.`
+          : 'உங்கள் பகுதியின் மொழியை உறுதியாக அறிய முடியவில்லை. கீழே மொழியைத் தேர்ந்தெடுக்கவும்.',
+      permissionDeniedNotice:
+        'இருப்பிட அனுமதி மறுக்கப்பட்டது. நீங்கள் எப்போது வேண்டுமானாலும் மேலிருந்து மொழியைத் தேர்ந்தெடுக்கலாம்.',
+      unavailableNotice:
+        'இந்த சாதனத்தில் இருப்பிடம் கிடைக்கவில்லை. கீழே உங்கள் மொழியைத் தேர்ந்தெடுக்கலாம்.',
+      privacyNote:
+        'விருப்பத்தேர்வு: நீங்கள் கேட்கும்போது மட்டுமே மாநிலத்தை அறிய உதவும்; துல்லியமான GPS எண்கள் சேமிக்கப்படாது.',
+    },
+
+    setup: {
+      chooseLangHeading: 'உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்',
+      chooseLangSub:
+        'இயல்பாக English-ல் தொடங்கும். நீங்கள் எப்போது வேண்டுமானாலும் தமிழ் அல்லது பிற மொழியைத் தேர்ந்தெடுக்கலாம்.',
+      newFarmerTitle: 'புதிய விவசாயி எண் (Farmer ID) பெறுங்கள்',
+      newFarmerDesc:
+        'உங்கள் கேள்விகளையும் குறிப்புகளையும் இந்த உலாவியில் சேமிக்க 5 அல்லது 6 இலக்க எண் வழங்கப்படும்.',
+      createRandomBtn: 'புதிய எண் உருவாக்கு (Random ID)',
+      orCustomLabel: 'அல்லது உங்கள் விருப்பமான 5–6 இலக்க எண்ணை உள்ளிடவும்:',
+      customPlaceholder: 'உ-ம்: 48291',
+      createBtn: 'உருவாக்கு',
+      existingTitle: 'ஏற்கனவே விவசாயி எண் உள்ளதா?',
+      existingPlaceholder: 'உங்கள் 5 அல்லது 6 இலக்க எண்',
+      openBtn: 'திற',
+      reassignedNotice: (oldId, newId) =>
+        `நீங்கள் கொடுத்த எண் (${oldId}) ஏற்கனவே பயன்பாட்டில் உள்ளது. எனவே தனித்துவமான புதிய எண் ${newId} வழங்கப்பட்டுள்ளது.`,
+      yourFarmerIdLabel: 'உங்கள் விவசாயி எண் (குறித்துக்கொள்ளவும்):',
+      regionHeading: 'உங்கள் பகுதி / வட்டார விவசாயச் சொற்களைத் தேர்ந்தெடுக்கவும்',
+      regionSub:
+        'வட்டார விவசாயச் சொற்களைப் புரிந்துகொள்ள இது உதவும். (குரல் வெளியீடு நிலையான இந்தியத் தமிழில் ஒலிக்கும்.)',
+      continueBtn: 'உதவியாளரைத் தொடங்கு',
+      errors: {
+        randomFailed: 'புதிய எண் உருவாக்க முடியவில்லை.',
+        registerFailed: 'இந்த எண்ணைப் பதிவு செய்ய முடியவில்லை.',
+        notFound: 'இந்த எண்ணுடன் கணக்கு இல்லை.',
+        saveRegionFailed: 'பகுதி விவரத்தை சேமிக்க முடியவில்லை.',
+      },
+    },
+
+    welcome: {
+      promptHeading: 'உங்கள் பயிர் பிரச்சனை அல்லது உதவித் திட்டம் பற்றி தமிழில் கேளுங்கள்',
+      promptHint:
+        'மைக்கை அழுத்திப் பேசுங்கள், உரையை சரிபார்த்து "உறுதிப்படுத்தி அனுப்பு" என்பதைத் தட்டவும்.',
+    },
+
+    mic: {
+      start: 'பேசவும்',
+      stop: 'நிறுத்து',
+      startAria: 'பேசத் தொடங்கு',
+      stopAria: 'பதிவை நிறுத்து',
+      listeningBadge: 'கேட்டுக்கொண்டிருக்கிறேன்...',
+      readyBadge: 'மைக்ரோஃபோன் தயார்',
+      processingBadge: 'பதில் தயாராகிறது...',
+      retryBtn: 'மீண்டும் முயற்சி செய்',
+      expectingLangLabel: (nativeName, locale) =>
+        `பேச்சுணர் மொழி: ${nativeName} (${locale})`,
+      districtClaimNote:
+        'உலாவி பேச்சுணரி மொழி அடிப்படையில் (${locale}) செயல்படும்; வட்டாரச் சொற்கள் தனி அகராதியால் புரிந்துகொள்ளப்படும்.',
+      errors: {
+        PERMISSION_DENIED:
+          'மைக்ரோஃபோன் அனுமதி தேவை. உலாவி அமைப்புகளில் அனுமதிக்கவும்.',
+        NO_SPEECH: 'குரல் கேட்கவில்லை. தெளிவாகப் பேசி மீண்டும் முயற்சிக்கவும்.',
+        UNCLEAR_SPEECH:
+          'பின்னணி சத்தத்தால் தெளிவாகப் புரியவில்லை. அமைதியான இடத்தில் இருந்து மீண்டும் பேசுங்கள்.',
+        UNSUPPORTED:
+          'இந்த உலாவியில் குரல் பதிவு வசதி இல்லை. கீழே தட்டச்சு செய்து அனுப்புங்கள்.',
+        LOCALE_UNSUPPORTED:
+          'தேர்ந்தெடுத்த மொழிக்கு உலாவி குரல் பதிவு ஆதரவு இல்லை. கீழே தட்டச்சு செய்யவும்.',
+        MIC_BUSY:
+          'மைக்ரோஃபோன் தற்போது பயன்பாட்டில் உள்ளது. சிறிது நேரத்தில் முயற்சிக்கவும்.',
+        RECOGNITION_ERROR:
+          'குரலை உணர்வதில் சிக்கல். மீண்டும் முயற்சிக்கவும் அல்லது தட்டச்சு செய்யவும்.',
+        LOW_CONFIDENCE:
+          'சத்தத்தால் சில வார்த்தைகள் தெளிவின்றி இருக்கலாம். அனுப்பும் முன் கீழே உள்ள உரையை சரிபார்க்கவும்.',
+      },
+    },
+
+    verifier: {
+      listeningHint:
+        'கேட்கிறது... பேசியது இங்கே தோன்றும். முடிந்ததும் "உறுதிப்படுத்தி அனுப்பு" அழுத்தவும்.',
+      reviewHint: 'சரிபார்க்கவும் — தேவையெனில் திருத்தி அனுப்பவும்',
+      placeholderListening:
+        'தமிழில் பேசுங்கள்... நீங்கள் இடைநிறுத்தினாலும் பதிவு தொடரும்.',
+      inputAria: 'பேசிய உரையை சரிபார்க்கவும்',
+      nowSpeakingPrefix: 'இப்போது கேட்பது:',
+      continuousNote:
+        'நீங்கள் நிறுத்தும் வரை பதிவு தொடரும். சரியாக இருந்தால் "உறுதிப்படுத்தி அனுப்பு" தட்டவும்.',
+      editNote:
+        '"கேள்" பொத்தானால் சரிபார்த்து அல்லது திருத்தி பின் அனுப்பவும்.',
+      clearAndRetry: 'அழித்து மீண்டும் பேசு',
+      confirmAndSend: 'உறுதிப்படுத்தி அனுப்பு',
+    },
+
+    fallbackInput: {
+      toggleBtn: 'அல்லது தட்டச்சு செய்யவும்',
+      placeholder: 'உங்கள் பயிர் கேள்வியை இங்கே தட்டச்சு செய்யவும்...',
+      inputAria: 'உங்கள் பயிர் கேள்வியை தட்டச்சு செய்யவும்',
+      sendAria: 'அனுப்பு',
+    },
+
+    speaker: {
+      listen: 'கேள்',
+      replay: 'மீண்டும் கேள்',
+      stop: 'நிறுத்து',
+      preparing: 'குரல் தயாராகிறது...',
+      stopAria: 'குரலை நிறுத்து',
+      speakingPrefix: (nativeName) => `${nativeName} மொழியில் ஒலிக்கிறது...`,
+    },
+
+    tts: {
+      UNSUPPORTED:
+        'இந்த உலாவியில் குரல் வெளியீடு இல்லை. மேலே உள்ள தகவலைப் படிக்கவும்.',
+      NO_REGIONAL_VOICE: (nativeName) =>
+        `உங்கள் உலாவியில் ${nativeName} குரல் இல்லை, நியூரல் குரல் சேவையும் கிடைக்கவில்லை. திரையில் உள்ள பதிலைப் படிக்கவும்.`,
+      FALLBACK_NOTICE: (nativeName) =>
+        `இயல்பான ${nativeName} நியூரல் குரல் சர்வர் கிடைக்காததால் உலாவி சாதாரண குரலைப் பயன்படுத்துகிறோம்.`,
+      AUTOPLAY_BLOCKED:
+        'தானியங்கி ஒலியை உலாவி தடுத்தது. கேட்க "கேள்" பொத்தானை அழுத்தவும்.',
+      PLAYBACK_FAILED:
+        'குரலை இயக்க முடியவில்லை. திரையில் உள்ள ஆலோசனையைப் படிக்கவும்.',
+    },
+
+    assistantView: {
+      farmerLabel: 'நீங்கள்',
+      assistantLabel: 'ரைது மித்ரா',
+      chooseOptionHint:
+        'கீழே ஒரு பதிலைத் தேர்ந்தெடுக்கவும் (அல்லது பேசி / தட்டச்சு செய்யவும்):',
+      officialLinksTitle: 'அரசு இணையதளங்கள் மற்றும் தகவல் இணைப்புகள்:',
+      saveToNotesBtn: 'குறிப்புகளில் சேமி',
+      savedToNotesBtn: 'குறிப்புகளில் சேமிக்கப்பட்டது',
+      sidePanelTitle: 'பேசவும் அல்லது தட்டச்சு செய்யவும்',
+      sidePanelSub: 'நீங்கள் உறுதிப்படுத்தும் வரை பதிவு தொடரும்',
+      newChatBtn: 'புதிய உரையாடல்',
+      languageBadge: (langName, regionLabel) =>
+        regionLabel ? `${langName} • ${regionLabel}` : langName,
+    },
+
+    history: {
+      title: 'முந்தைய உரையாடல்கள்',
+      subtitle:
+        'பழைய உரையாடல்களை அவற்றின் அசல் மொழியிலேயே பார்த்து தொடரலாம்',
+      clearAllBtn: 'வரலாற்றை அழி',
+      localNotice:
+        'குறிப்பு: விவசாயி எண், உரையாடல் வரலாறு மற்றும் குறிப்புகள் இந்த உலாவியில் மட்டுமே சேமிக்கப்படும்.',
+      emptyTitle: 'பழைய உரையாடல்கள் இல்லை',
+      emptyDesc:
+        'நீங்கள் கேட்கும் ஒவ்வொரு உரையாடலும் அதன் மொழியிலேயே இங்கே சேமிக்கப்படும்.',
+      speakNowBtn: 'இப்போது பேசத் தொடங்கு',
+      firstQuestionLabel: 'முதல் கேள்வி:',
+      latestAnswerLabel: 'கடைசி பதில்:',
+      questionsCount: (count) => `${count} கேள்விகள்`,
+      savedInNotes: 'குறிப்பில் உள்ளது',
+      saveNote: 'குறிப்பில் சேர்',
+      openBtn: 'திற',
+      continueBtn: 'தொடரவும்',
+      originalLangTag: (nativeName) => `${nativeName}-ல் சேமிக்கப்பட்டது`,
+      today: 'இன்று',
+      yesterday: 'நேற்று',
+      intents: {
+        CROP_LOSS_COMPENSATION: 'பயிர் இழப்பீடு / நிவாரணம்',
+        GOVERNMENT_SCHEMES: 'அரசு திட்டங்கள் / மானியம்',
+        CROP_DISEASE: 'பயிர் நோய் / பூச்சி பாதுகாப்பு',
+        GENERAL_AGRICULTURE: 'பொது வேளாண் ஆலோசனை',
+      },
+    },
+
+    notes: {
+      title: 'என் பயிர் குறிப்புகள்',
+      subtitle:
+        'ரைது மித்ரா ஆலோசனைகளையும் உங்கள் வயல் பணிகளையும் இங்கே சேமிக்கவும்',
+      localNotice:
+        'குறிப்பு: குறிப்புகள் இந்த உலாவியில் மட்டுமே சேமிக்கப்படும்.',
+      addTitle: 'புதிய குறிப்பு எழுதவும் அல்லது பேசவும்',
+      dictateStart: 'பேசி குறிப்பு எழுது',
+      dictateStop: 'பதிவை நிறுத்து',
+      dictatingPrefix: 'கேட்கிறது...',
+      dictatingPrompt: 'உங்கள் குறிப்பை சொல்லவும்',
+      placeholder: 'உதாரணம்: நாளை காலை நெல் வயலில் வடிகால் சரிசெய்ய வேண்டும்...',
+      inputAria: 'புதிய குறிப்பு விவரம்',
+      saveBtn: 'குறிப்பை சேமி',
+      emptyTitle: 'குறிப்புகள் எதுவும் இல்லை',
+      emptyDesc:
+        'உரையாடலில் உள்ள "குறிப்புகளில் சேமி" தட்டவும் அல்லது மேலே புதிய குறிப்பைச் சேர்க்கவும்.',
+      aiSource: 'ரைது மித்ரா ஆலோசனை',
+      farmerSource: 'என் வயல் குறிப்பு',
+      questionPrefix: 'கேள்வி:',
+      saveEditBtn: 'சேமி',
+      cancelBtn: 'ரத்து',
+      editBtn: 'திருத்து',
+      deleteBtn: 'நீக்கு',
+      cropTags: ['நெல்', 'மிளகாய்', 'பருத்தி', 'வேர்க்கடலை', 'மக்காச்சோளம்', 'மற்றவை'],
+    },
+  },
+
+  kn: {
+    appName: 'ರೈತ ಮಿತ್ರ',
+    appTagline: 'ನಿಮ್ಮ ಬೆಳೆಗೆ ಆತ್ಮೀಯ ಗೆಳೆಯ',
+    loading: 'ರೈತ ಮಿತ್ರ ತೆರೆಯುತ್ತಿದೆ...',
+    freeBadge: '100% ಉಚಿತ ಸೇವೆ — ಲಾಗಿನ್ ಅಥವಾ API ಕೀ ಅಗತ್ಯವಿಲ್ಲ',
+
+    navAria: 'ಮುಖ್ಯ ವಿಭಾಗಗಳು',
+    tabs: {
+      speak: 'ಮಾತನಾಡಿ',
+      history: 'ಇತಿಹಾಸ',
+      notes: 'ಟಿಪ್ಪಣಿಗಳು',
+    },
+
+    header: {
+      switchFarmerTitle: 'ರೈತ ಐಡಿ ಬದಲಾಯಿಸಿ',
+      changeRegionTitle: 'ಭಾಷೆ ಮತ್ತು ಪ್ರದೇಶ ಬದಲಾಯಿಸಿ',
+      newConversation: 'ಹೊಸ ಮಾತುಕತೆ',
+      newConversationAria: 'ಹೊಸ ಸಂಭಾಷಣೆ ಪ್ರಾರಂಭಿಸಿ',
+      languageSelectorLabel: 'ಭಾಷೆ',
+      useLocationBtn: 'ನನ್ನ ಪ್ರದೇಶದ ಆಧಾರದಲ್ಲಿ ಭಾಷೆ ಸೂಚಿಸಿ',
+      locatingBtn: 'ಪ್ರದೇಶ ನೋಡಲಾಗುತ್ತಿದೆ...',
+    },
+
+    locationPrompt: {
+      askUseStateLanguage: (stateName, langNative) =>
+        `ನೀವು ${stateName} ಪ್ರದೇಶದಲ್ಲಿದ್ದೀರಿ ಎಂದು ಕಾಣುತ್ತದೆ. ${langNative} ಭಾಷೆಯನ್ನು ಬಳಸಲು ಇಷ್ಟಪಡುತ್ತೀರಾ?`,
+      yesUseLanguage: (langNative) => `ಹೌದು, ${langNative} ಬಳಸಿ`,
+      noContinueEnglish: 'ಬೇಡ, English ನಲ್ಲಿ ಮುಂದುವರಿಸಿ',
+      chooseAnother: 'ಬೇರೆ ಭಾಷೆ ಆರಿಸಿ',
+      ambiguousTitle: (stateName) =>
+        stateName
+          ? `ನೀವು ಬಹುಭಾಷಾ / ಗಡಿ ಪ್ರದೇಶದಲ್ಲಿ (${stateName}) ಇದ್ದೀರಿ. ದಯವಿಟ್ಟು ನಿಮಗೆ ಸುಲಭವಾದ ಭಾಷೆಯನ್ನು ನೀವೇ ಆರಿಸಿ.`
+          : 'ನಿಖರ ಭಾಷೆಯನ್ನು ಗುರುತಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಕೆಳಗೆ ಭಾಷೆ ಆರಿಸಿ.',
+      permissionDeniedNotice:
+        'ಸ್ಥಳ ಅನುಮತಿ ನೀಡಿಲ್ಲ. ಪರವಾಗಿಲ್ಲ — ನೀವು ಯಾವಾಗ ಬೇಕಾದರೂ ಮೇಲಿನಿಂದ ಭಾಷೆ ಬದಲಿಸಬಹುದು.',
+      unavailableNotice:
+        'ಈ ಸಾಧನದಲ್ಲಿ ಸ್ಥಳ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಕೆಳಗೆ ಭಾಷೆ ಆರಿಸಿ.',
+      privacyNote:
+        'ಐಚ್ಛಿಕ: ನೀವು ಕೇಳಿದಾಗ ಮಾತ್ರ ಅಂದಾಜು ರಾಜ್ಯವನ್ನು ಪರಿಶೀಲಿಸುತ್ತೇವೆ; ನಿಖರ GPS ಸಂಖ್ಯೆಗಳನ್ನು ಉಳಿಸುವುದಿಲ್ಲ ಅಥವಾ ಹೊರಗೆ ಕಳಿಸುವುದಿಲ್ಲ.',
+    },
+
+    setup: {
+      chooseLangHeading: 'ನಿಮ್ಮ ಭಾಷೆಯನ್ನು ಆರಿಸಿ',
+      chooseLangSub:
+        'ಡೀಫಾಲ್ಟ್ ಆಗಿ English ಇರುತ್ತದೆ. ನೀವು ಬೇಕಾದರೆ ಕನ್ನಡ ಅಥವಾ ಇತರೆ ದಕ್ಷಿಣ ಭಾರತದ ಭಾಷೆ ಆರಿಸಬಹುದು.',
+      newFarmerTitle: 'ಹೊಸ ರೈತ ಐಡಿ ಪಡೆಯಿರಿ',
+      newFarmerDesc:
+        'ನಿಮ್ಮ ಪ್ರಶ್ನೆಗಳು ಮತ್ತು ಟಿಪ್ಪಣಿಗಳನ್ನು ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಉಳಿಸಲು 5 ಅಥವಾ 6 ಅಂಕಿಯ ಐಡಿ ನೀಡಲಾಗುತ್ತದೆ.',
+      createRandomBtn: 'ಹೊಸ ಐಡಿ ರಚಿಸಿ (Random ID)',
+      orCustomLabel: 'ಅಥವಾ ನಿಮಗಿಷ್ಟವಾದ 5–6 ಅಂಕಿಯ ಐಡಿ ನಮೂದಿಸಿ:',
+      customPlaceholder: 'ಉದಾ: 48291',
+      createBtn: 'ರಚಿಸಿ',
+      existingTitle: 'ಈಗಾಗಲೇ ರೈತ ಐಡಿ ಇದೆಯೇ?',
+      existingPlaceholder: 'ನಿಮ್ಮ 5 ಅಥವಾ 6 ಅಂಕಿಯ ಐಡಿ',
+      openBtn: 'ತೆರೆಯಿರಿ',
+      reassignedNotice: (oldId, newId) =>
+        `ನೀವು ನೀಡಿದ ಐಡಿ (${oldId}) ಈಗಾಗಲೇ ಬೇರೆಯವರಿಗೆ ಇದೆ. ಹೀಗಾಗಿ ನಿಮಗೆ ವಿಶೇಷ ಹೊಸ ಐಡಿ ${newId} ನೀಡಲಾಗಿದೆ.`,
+      yourFarmerIdLabel: 'ನಿಮ್ಮ ರೈತ ಐಡಿ (ಗುರುತಿಡಿ):',
+      regionHeading: 'ನಿಮ್ಮ ಪ್ರದೇಶ / ಸ್ಥಳೀಯ ಕೃಷಿ ಪದಗಳನ್ನು ಆರಿಸಿ',
+      regionSub:
+        'ಸ್ಥಳೀಯ ಬೆಳೆ ಮತ್ತು ರೋಗ ಪದಗಳನ್ನು ಅರ್ಥಮಾಡಿಕೊಳ್ಳಲು ಇದು ಸಹಾಯ ಮಾಡುತ್ತದೆ. (ಧ್ವನಿ ಪ್ರಮಾಣಿತ ಕನ್ನಡದಲ್ಲಿ ಕೇಳಿಸುತ್ತದೆ.)',
+      continueBtn: 'ಸಹಾಯಕರನ್ನು ತೆರೆಯಿರಿ',
+      errors: {
+        randomFailed: 'ಹೊಸ ಐಡಿ ರಚಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.',
+        registerFailed: 'ಈ ಐಡಿ ನೋಂದಾಯಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.',
+        notFound: 'ಈ ಐಡಿಯ ಖಾತೆ ಕಾಣಲಿಲ್ಲ.',
+        saveRegionFailed: 'ಪ್ರದೇಶ ವಿವರ ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.',
+      },
+    },
+
+    welcome: {
+      promptHeading: 'ನಿಮ್ಮ ಬೆಳೆ ಸಮಸ್ಯೆಯನ್ನು ಕನ್ನಡದಲ್ಲಿ ಹೇಳಿ',
+      promptHint:
+        'ಮೈಕ್ ಒತ್ತಿ ಮಾತನಾಡಿ, ಪಠ್ಯವನ್ನು ಪರಿಶೀಲಿಸಿ "ದೃಢಪಡಿಸಿ ಕಳಿಸಿ" ಒತ್ತಿರಿ.',
+    },
+
+    mic: {
+      start: 'ಮಾತನಾಡಿ',
+      stop: 'ನಿಲ್ಲಿಸಿ',
+      startAria: 'ಮಾತನಾಡಲು ಪ್ರಾರಂಭಿಸಿ',
+      stopAria: 'ರೆಕಾರ್ಡಿಂಗ್ ನಿಲ್ಲಿಸಿ',
+      listeningBadge: 'ಕೇಳಿಸಿಕೊಳ್ಳುತ್ತಿದ್ದೇನೆ...',
+      readyBadge: 'ಮೈಕ್ರೊಫೋನ್ ಸಿದ್ಧವಾಗಿದೆ',
+      processingBadge: 'ಉತ್ತರ ಸಿದ್ಧಪಡಿಸುತ್ತಿದ್ದೇನೆ...',
+      retryBtn: 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
+      expectingLangLabel: (nativeName, locale) =>
+        `ಧ್ವನಿ ಗುರುತಿಸುವ ಭಾಷೆ: ${nativeName} (${locale})`,
+      districtClaimNote:
+        'ಬ್ರೌಸರ್ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಭಾಷಾ ಮಟ್ಟದಲ್ಲಿ (${locale}) ಕೆಲಸ ಮಾಡುತ್ತದೆ; ಪ್ರಾದೇಶಿಕ ಪದಗಳನ್ನು ಪ್ರತ್ಯೇಕ ನಿಘಂಟಿನಿಂದ ಅರ್ಥೈಸಲಾಗುತ್ತದೆ.',
+      errors: {
+        PERMISSION_DENIED:
+          'ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿ ನೀಡಿ. ಬ್ರೌಸರ್ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅನುಮತಿಸಿ.',
+        NO_SPEECH: 'ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+        UNCLEAR_SPEECH:
+          'ಸುತ್ತಮುತ್ತಲಿನ ಶಬ್ದದಿಂದ ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಲಿಲ್ಲ. ಶಾಂತವಾದ ಸ್ಥಳದಿಂದ ಮತ್ತೆ ಮಾತನಾಡಿ.',
+        UNSUPPORTED:
+          'ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸೌಲಭ್ಯ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಟೈಪ್ ಮಾಡಿ ಕಳಿಸಿ.',
+        LOCALE_UNSUPPORTED:
+          'ಆಯ್ದ ಭಾಷೆಗೆ ಬ್ರೌಸರ್ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಬೆಂಬಲಿಸುತ್ತಿಲ್ಲ. ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.',
+        MIC_BUSY:
+          'ಮೈಕ್ರೊಫೋನ್ ಈಗ ಬಳಕೆಯಲ್ಲಿದೆ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.',
+        RECOGNITION_ERROR:
+          'ಧ್ವನಿ ಗುರುತಿಸುವಲ್ಲಿ ತೊಂದರೆಯಾಗಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.',
+        LOW_CONFIDENCE:
+          'ಶಬ್ದದ ಕಾರಣ ಕೆಲವು ಪದಗಳು ಸ್ಪಷ್ಟವಾಗಿಲ್ಲದಿರಬಹುದು. ಕಳಿಸುವ ಮೊದಲು ಕೆಳಗಿನ ಪಠ್ಯವನ್ನು ಪರಿಶೀಲಿಸಿ.',
+      },
+    },
+
+    verifier: {
+      listeningHint:
+        'ಕೇಳುತ್ತಿದ್ದೇನೆ... ನೀವು ಹೇಳಿದ್ದು ಇಲ್ಲಿ ಬರುತ್ತದೆ. ಮುಗಿದ ನಂತರ "ದೃಢಪಡಿಸಿ ಕಳಿಸಿ" ಒತ್ತಿ.',
+      reviewHint: 'ಪರಿಶೀಲಿಸಿ — ಬೇಕಾದರೆ ತಿದ್ದುಪಡಿ ಮಾಡಿ ಕಳಿಸಿ',
+      placeholderListening:
+        'ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ... ಸಣ್ಣ ವಿರಾಮದಲ್ಲಿಯೂ ರೆಕಾರ್ಡಿಂಗ್ ನಿಲ್ಲುವುದಿಲ್ಲ.',
+      inputAria: 'ಹೇಳಿದ ವಾಕ್ಯವನ್ನು ಪರಿಶೀಲಿಸಿ',
+      nowSpeakingPrefix: 'ಈಗ ಕೇಳುತ್ತಿರುವುದು:',
+      continuousNote:
+        'ನೀವು ನಿಲ್ಲಿಸುವವರೆಗೆ ರೆಕಾರ್ಡಿಂಗ್ ಮುಂದುವರಿಯುತ್ತದೆ. ಸರಿಯಾಗಿದ್ದರೆ "ದೃಢಪಡಿಸಿ ಕಳಿಸಿ" ಒತ್ತಿ.',
+      editNote:
+        '"ಕೇಳಿ" ಬಟನ್ ಒತ್ತಿ ಕೇಳಬಹುದು ಅಥವಾ ಮೇಲೆ ತಿದ್ದುಪಡಿ ಮಾಡಿ ಕಳಿಸಿ.',
+      clearAndRetry: 'ಅಳಿಸಿ ಮತ್ತೆ ಹೇಳಿ',
+      confirmAndSend: 'ದೃಢಪಡಿಸಿ ಕಳಿಸಿ',
+    },
+
+    fallbackInput: {
+      toggleBtn: 'ಅಥವಾ ಟೈಪ್ ಮಾಡಿ',
+      placeholder: 'ನಿಮ್ಮ ಬೆಳೆ ಸಮಸ್ಯೆಯನ್ನು ಇಲ್ಲಿ ಟೈಪ್ ಮಾಡಿ...',
+      inputAria: 'ನಿಮ್ಮ ಬೆಳೆ ಸಮಸ್ಯೆಯನ್ನು ಟೈಪ್ ಮಾಡಿ',
+      sendAria: 'ಕಳಿಸಿ',
+    },
+
+    speaker: {
+      listen: 'ಕೇಳಿ',
+      replay: 'ಮತ್ತೆ ಕೇಳಿ',
+      stop: 'ನಿಲ್ಲಿಸಿ',
+      preparing: 'ಧ್ವನಿ ಸಿದ್ಧವಾಗುತ್ತಿದೆ...',
+      stopAria: 'ಧ್ವನಿ ನಿಲ್ಲಿಸಿ',
+      speakingPrefix: (nativeName) => `${nativeName}ದಲ್ಲಿ ಕೇಳಿಸುತ್ತಿದೆ...`,
+    },
+
+    tts: {
+      UNSUPPORTED:
+        'ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸೌಲಭ್ಯ ಇಲ್ಲ. ದಯವಿಟ್ಟು ಮೇಲಿನ ಸಲಹೆಯನ್ನು ಓದಿ.',
+      NO_REGIONAL_VOICE: (nativeName) =>
+        `ನಿಮ್ಮ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ${nativeName} ಧ್ವನಿ ಇಲ್ಲ ಮತ್ತು ನ್ಯೂರಲ್ ಧ್ವನಿ ಸರ್ವರ್ ಸಂಪರ್ಕವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಪರದೆಯ ಮೇಲಿನ ಉತ್ತರವನ್ನು ಓದಿ.`,
+      FALLBACK_NOTICE: (nativeName) =>
+        `ಸಹಜ ${nativeName} ನ್ಯೂರಲ್ ಧ್ವನಿ ಸರ್ವರ್ ಲಭ್ಯವಿಲ್ಲದ ಕಾರಣ ಬ್ರೌಸರ್ ಧ್ವನಿ ಬಳಸಲಾಗುತ್ತಿದೆ.`,
+      AUTOPLAY_BLOCKED:
+        'ಬ್ರೌಸರ್ ಸ್ವಯಂಚಾಲಿತ ಧ್ವನಿಯನ್ನು ತಡೆದಿದೆ. ಕೇಳಲು "ಕೇಳಿ" ಬಟನ್ ಒತ್ತಿರಿ.',
+      PLAYBACK_FAILED:
+        'ಧ್ವನಿ ಪ್ಲೇ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಪರದೆಯ ಮೇಲಿನ ಸಲಹೆಯನ್ನು ಓದಿ.',
+    },
+
+    assistantView: {
+      farmerLabel: 'ನೀವು',
+      assistantLabel: 'ರೈತ ಮಿತ್ರ',
+      chooseOptionHint:
+        'ಕೆಳಗೆ ಒಂದು ಉತ್ತರ ಆಯ್ಕೆಮಾಡಿ (ಅಥವಾ ಮಾತನಾಡಿ / ಟೈಪ್ ಮಾಡಿ):',
+      officialLinksTitle: 'ಅಧಿಕೃತ ಸರ್ಕಾರಿ ವೆಬ್‌ಸೈಟ್‌ಗಳು ಮತ್ತು ಲಿಂಕ್‌ಗಳು:',
+      saveToNotesBtn: 'ಟಿಪ್ಪಣಿಯಲ್ಲಿ ಉಳಿಸಿ',
+      savedToNotesBtn: 'ಟಿಪ್ಪಣಿಯಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ',
+      sidePanelTitle: 'ಮಾತನಾಡಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ ಉತ್ತರಿಸಿ',
+      sidePanelSub: 'ನೀವು ದೃಢಪಡಿಸುವವರೆಗೆ ರೆಕಾರ್ಡಿಂಗ್ ನಡೆಯುತ್ತದೆ',
+      newChatBtn: 'ಹೊಸ ಮಾತುಕತೆ',
+      languageBadge: (langName, regionLabel) =>
+        regionLabel ? `${langName} • ${regionLabel}` : langName,
+    },
+
+    history: {
+      title: 'ಹಿಂದಿನ ಸಂಭಾಷಣೆಗಳು',
+      subtitle:
+        'ಹಳೆಯ ಮಾತುಕತೆಗಳನ್ನು ಅವುಗಳ ಮೂಲ ಭಾಷೆಯಲ್ಲಿಯೇ ನೋಡಿ ಮುಂದುವರಿಸಬಹುದು',
+      clearAllBtn: 'ಇತಿಹಾಸ ಅಳಿಸಿ',
+      localNotice:
+        'ಗಮನಿಸಿ: ರೈತ ಐಡಿ, ಸಂಭಾಷಣೆ ಇತಿಹಾಸ ಮತ್ತು ಟಿಪ್ಪಣಿಗಳು ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮಾತ್ರ ಉಳಿಯುತ್ತವೆ.',
+      emptyTitle: 'ಹಿಂದಿನ ಸಂಭಾಷಣೆಗಳು ಇಲ್ಲ',
+      emptyDesc:
+        'ನೀವು ಕೇಳಿದ ಪ್ರತಿ ಸಂಭಾಷಣೆ ಅದೇ ಭಾಷೆಯಲ್ಲಿ ಇಲ್ಲಿ ಉಳಿಯುತ್ತದೆ.',
+      speakNowBtn: 'ಈಗಲೇ ಮಾತನಾಡಿ',
+      firstQuestionLabel: 'ಮೊದಲ ಪ್ರಶ್ನೆ:',
+      latestAnswerLabel: 'ಕೊನೆಯ ಉತ್ತರ:',
+      questionsCount: (count) => `${count} ಪ್ರಶ್ನೆಗಳು`,
+      savedInNotes: 'ಟಿಪ್ಪಣಿಯಲ್ಲಿದೆ',
+      saveNote: 'ಟಿಪ್ಪಣಿ ಉಳಿಸಿ',
+      openBtn: 'ತೆರೆಯಿರಿ',
+      continueBtn: 'ಮುಂದುವರಿಸಿ',
+      originalLangTag: (nativeName) => `${nativeName}ದಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ`,
+      today: 'ಇಂದು',
+      yesterday: 'ನಿನ್ನೆ',
+      intents: {
+        CROP_LOSS_COMPENSATION: 'ಬೆಳೆ ನಷ್ಟ ಪರಿಹಾರ / ನೆರವು',
+        GOVERNMENT_SCHEMES: 'ಸರ್ಕಾರಿ ಯೋಜನೆಗಳು / ಸಬ್ಸಿಡಿ',
+        CROP_DISEASE: 'ಬೆಳೆ ರೋಗ / ಕೀಟ ನಿರ್ವಹಣೆ',
+        GENERAL_AGRICULTURE: 'ಸಾಮಾನ್ಯ ಕೃಷಿ ಸಲಹೆ',
+      },
+    },
+
+    notes: {
+      title: 'ನನ್ನ ಬೆಳೆ ಟಿಪ್ಪಣಿಗಳು',
+      subtitle:
+        'ರೈತ ಮಿತ್ರ ಸಲಹೆಗಳು ಮತ್ತು ನಿಮ್ಮ ಹೊಲದ ಕೆಲಸಗಳನ್ನು ಇಲ್ಲಿ ಉಳಿಸಿ',
+      localNotice:
+        'ಗಮನಿಸಿ: ನಿಮ್ಮ ಟಿಪ್ಪಣಿಗಳು ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮಾತ್ರ ಉಳಿಯುತ್ತವೆ.',
+      addTitle: 'ಹೊಸ ಟಿಪ್ಪಣಿ ಬರೆಯಿರಿ ಅಥವಾ ಮಾತನಾಡಿ',
+      dictateStart: 'ಮಾತನಾಡಿ ಟಿಪ್ಪಣಿ ಬರೆಯಿರಿ',
+      dictateStop: 'ರೆಕಾರ್ಡಿಂಗ್ ನಿಲ್ಲಿಸಿ',
+      dictatingPrefix: 'ಕೇಳಿಸುತ್ತಿದ್ದೇನೆ...',
+      dictatingPrompt: 'ನಿಮ್ಮ ಟಿಪ್ಪಣಿ ಹೇಳಿ',
+      placeholder: 'ಉದಾಹರಣೆ: ನಾಳೆ ಬೆಳಗ್ಗೆ ಗದ್ದೆಯಲ್ಲಿ ನೀರು ಹರಿಯುವ ಕಾಲುವೆ ಸರಿಪಡಿಸಬೇಕು...',
+      inputAria: 'ಹೊಸ ಟಿಪ್ಪಣಿ ವಿವರ',
+      saveBtn: 'ಟಿಪ್ಪಣಿ ಉಳಿಸಿ',
+      emptyTitle: 'ಇನ್ನೂ ಯಾವುದೇ ಟಿಪ್ಪಣಿ ಉಳಿಸಿಲ್ಲ',
+      emptyDesc:
+        'ಸಂಭಾಷಣೆಯಲ್ಲಿರುವ "ಟಿಪ್ಪಣಿಯಲ್ಲಿ ಉಳಿಸಿ" ಒತ್ತಿ ಅಥವಾ ಮೇಲೆ ಹೊಸ ಟಿಪ್ಪಣಿ ಸೇರಿಸಿ.',
+      aiSource: 'ರೈತ ಮಿತ್ರ ಸಲಹೆ',
+      farmerSource: 'ನನ್ನ ಸ್ವಂತ ಟಿಪ್ಪಣಿ',
+      questionPrefix: 'ಪ್ರಶ್ನೆ:',
+      saveEditBtn: 'ಉಳಿಸಿ',
+      cancelBtn: 'ರದ್ದು',
+      editBtn: 'ತಿದ್ದು',
+      deleteBtn: 'ಅಳಿಸಿ',
+      cropTags: ['ಭತ್ತ', 'ಮೆಣಸಿನಕಾಯಿ', 'ಹತ್ತಿ', 'ಶೇಂಗಾ', 'ಮೆಕ್ಕೆಜೋಳ', 'ಇತರ'],
+    },
+  },
+
+  ml: {
+    appName: 'കര്‍ഷക മിത്ര (Rythu Mitra)',
+    appTagline: 'നിങ്ങളുടെ വിളയുടെ ഉറ്റ തോഴൻ',
+    loading: 'റൈതു മിത്ര തുറക്കുന്നു...',
+    freeBadge: '100% സൗജന്യ സേവനം — ലോഗിൻ അല്ലെങ്കിൽ API കീ ആവശ്യമില്ല',
+
+    navAria: 'പ്രധാന വിഭാഗങ്ങൾ',
+    tabs: {
+      speak: 'സംസാരിക്കുക',
+      history: 'ചരിത്രം',
+      notes: 'കുറിപ്പുകൾ',
+    },
+
+    header: {
+      switchFarmerTitle: 'കർഷക ഐഡി മാറ്റുക',
+      changeRegionTitle: 'ഭാഷയും പ്രദേശവും മാറ്റുക',
+      newConversation: 'പുതിയ സംഭാഷണം',
+      newConversationAria: 'പുതിയ സംഭാഷണം തുടങ്ങുക',
+      languageSelectorLabel: 'ഭാഷ',
+      useLocationBtn: 'എന്റെ പ്രദേശം അനുസരിച്ച് ഭാഷ നിർദ്ദേശിക്കുക',
+      locatingBtn: 'പ്രദേശം പരിശോധിക്കുന്നു...',
+    },
+
+    locationPrompt: {
+      askUseStateLanguage: (stateName, langNative) =>
+        `നിങ്ങൾ ${stateName} പ്രദേശത്താണെന്ന് തോന്നുന്നു. ${langNative} ഭാഷ ഉപയോഗിക്കാൻ ആഗ്രഹിക്കുന്നുണ്ടോ?`,
+      yesUseLanguage: (langNative) => `അതെ, ${langNative} ഉപയോഗിക്കുക`,
+      noContinueEnglish: 'വേണ്ട, English-ൽ തുടരുക',
+      chooseAnother: 'മറ്റൊരു ഭാഷ തിരഞ്ഞെടുക്കുക',
+      ambiguousTitle: (stateName) =>
+        stateName
+          ? `നിങ്ങൾ ബഹുഭാഷാ / അതിർത്തി പ്രദേശത്താണ് (${stateName}). ദയവായി നിങ്ങൾക്ക് സൗകര്യപ്രദമായ ഭാഷ സ്വയം തിരഞ്ഞെടുക്കുക.`
+          : 'പ്രദേശത്തെ ഭാഷ കൃത്യമായി കണ്ടെത്താനായില്ല. ദയവായി താഴെ നിന്ന് ഭാഷ തിരഞ്ഞെടുക്കുക.',
+      permissionDeniedNotice:
+        'ലൊക്കേഷൻ അനുമതി നൽകിയില്ല. സാരമില്ല — എപ്പോൾ വേണമെങ്കിലും മുകളിൽ നിന്ന് ഭാഷ മാറ്റാം.',
+      unavailableNotice:
+        'ഈ ഉപകരണത്തിൽ ലൊക്കേഷൻ ലഭ്യമല്ല. താഴെ നിന്ന് നിങ്ങളുടെ ഭാഷ തിരഞ്ഞെടുക്കാം.',
+      privacyNote:
+        'ഐച്ഛികം: നിങ്ങൾ ആവശ്യപ്പെടുമ്പോൾ മാത്രമേ ഏകദേശ സംസ്ഥാനം നോക്കൂ; കൃത്യമായ GPS വിവരങ്ങൾ സേവ് ചെയ്യുകയോ പുറത്തേക്ക് അയയ്ക്കുകയോ ഇല്ല.',
+    },
+
+    setup: {
+      chooseLangHeading: 'നിങ്ങളുടെ ഭാഷ തിരഞ്ഞെടുക്കുക',
+      chooseLangSub:
+        'തുടക്കത്തിൽ English ആയിരിക്കും. വേണമെങ്കിൽ മലയാളം അല്ലെങ്കിൽ മറ്റ് ദക്ഷിണേന്ത്യൻ ഭാഷകൾ തിരഞ്ഞെടുക്കാം.',
+      newFarmerTitle: 'പുതിയ കർഷക ഐഡി നേടുക',
+      newFarmerDesc:
+        'നിങ്ങളുടെ ചോദ്യങ്ങളും കുറിപ്പുകളും ഈ ബ്രൗസറിൽ സൂക്ഷിക്കാൻ 5 അല്ലെങ്കിൽ 6 അക്ക ഐഡി ലഭിക്കും.',
+      createRandomBtn: 'പുതിയ ഐഡി ഉണ്ടാക്കുക (Random ID)',
+      orCustomLabel: 'അല്ലെങ്കിൽ ഇഷ്ടമുള്ള 5–6 അക്ക ഐഡി നൽകുക:',
+      customPlaceholder: 'ഉദാ: 48291',
+      createBtn: 'ഉണ്ടാക്കുക',
+      existingTitle: 'മുൻപേ കർഷക ഐഡി ഉണ്ടോ?',
+      existingPlaceholder: 'നിങ്ങളുടെ 5 അല്ലെങ്കിൽ 6 അക്ക ഐഡി',
+      openBtn: 'തുറക്കുക',
+      reassignedNotice: (oldId, newId) =>
+        `നിങ്ങൾ നൽകിയ ഐഡി (${oldId}) മറ്റൊരാളുടേതാണ്. അതിനാൽ നിങ്ങൾക്ക് പുതിയ ഐഡി ${newId} നൽകിയിരിക്കുന്നു.`,
+      yourFarmerIdLabel: 'നിങ്ങളുടെ കർഷക ഐഡി (സൂക്ഷിച്ചുവെക്കുക):',
+      regionHeading: 'നിങ്ങളുടെ പ്രദേശം / പ്രാദേശിക കൃഷി പദങ്ങൾ തിരഞ്ഞെടുക്കുക',
+      regionSub:
+        'നാടൻ കൃഷി വാക്കുകൾ മനസ്സിലാക്കാൻ ഇത് സഹായിക്കും. (ശബ്ദം സാധാരണ മലയാളത്തിലാണ് കേൾക്കുക.)',
+      continueBtn: 'സഹായിയിലേക്ക് കടക്കുക',
+      errors: {
+        randomFailed: 'പുതിയ ഐഡി ഉണ്ടാക്കാനായില്ല.',
+        registerFailed: 'ഈ ഐഡി രജിസ്റ്റർ ചെയ്യാനായില്ല.',
+        notFound: 'ഈ ഐഡിയിൽ വിവരങ്ങൾ കണ്ടില്ല.',
+        saveRegionFailed: 'പ്രദേശ വിവരം സേവ് ചെയ്യാനായില്ല.',
+      },
+    },
+
+    welcome: {
+      promptHeading: 'നിങ്ങളുടെ കൃഷി പ്രശ്നം മലയാളത്തിൽ പറയൂ',
+      promptHint:
+        'മൈക്കിൽ തൊട്ട് സംസാരിക്കുക, വാചകം പരിശോധിച്ച ശേഷം "സ്ഥിരീകരിച്ച് അയയ്ക്കുക" അമർത്തുക.',
+    },
+
+    mic: {
+      start: 'സംസാരിക്കുക',
+      stop: 'നിർത്തുക',
+      startAria: 'സംസാരിക്കാൻ തുടങ്ങുക',
+      stopAria: 'റെക്കോർഡിംഗ് നിർത്തുക',
+      listeningBadge: 'കേൾക്കുന്നു...',
+      readyBadge: 'മൈക്രോഫോൺ തയ്യാറാണ്',
+      processingBadge: 'മറുപടി തയ്യാറാക്കുന്നു...',
+      retryBtn: 'വീണ്ടും ശ്രമിക്കുക',
+      expectingLangLabel: (nativeName, locale) =>
+        `ശബ്ദ തിരിച്ചറിയൽ ഭാഷ: ${nativeName} (${locale})`,
+      districtClaimNote:
+        'ബ്രൗസർ ശബ്ദ തിരിച്ചറിയൽ ഭാഷാ തലത്തിലാണ് (${locale}) പ്രവർത്തിക്കുന്നത്; പ്രാദേശിക പദങ്ങൾ പ്രത്യേക നിഘണ്ടു വഴി മനസ്സിലാക്കുന്നു.',
+      errors: {
+        PERMISSION_DENIED:
+          'മൈക്രോഫോൺ അനുമതി നൽകുക. ബ്രൗസർ സെറ്റിംഗ്സിൽ അനുമതി കൊടുക്കുക.',
+        NO_SPEECH: 'ശബ്ദം കേട്ടില്ല. വ്യക്തമായി സംസാരിച്ച് വീണ്ടും ശ്രമിക്കുക.',
+        UNCLEAR_SPEECH:
+          'ചുറ്റുമുള്ള ശബ്ദം കാരണം വ്യക്തമായില്ല. ശാന്തമായ സ്ഥലത്ത് നിന്ന് വീണ്ടും ശ്രമിക്കുക.',
+        UNSUPPORTED:
+          'ഈ ബ്രൗസറിൽ വോയ്സ് സൗകര്യം ലഭ്യമല്ല. താഴെ ടൈപ്പ് ചെയ്ത് അയയ്ക്കുക.',
+        LOCALE_UNSUPPORTED:
+          'തിരഞ്ഞെടുത്ത ഭാഷയ്ക്ക് ബ്രൗസർ ശബ്ദ തിരിച്ചറിയൽ ലഭ്യമല്ല. താഴെ ടൈപ്പ് ചെയ്യുക.',
+        MIC_BUSY:
+          'മൈക്രോഫോൺ ഇപ്പോൾ ഉപയോഗത്തിലാണ്. അല്പസമയത്തിന് ശേഷം ശ്രമിക്കുക.',
+        RECOGNITION_ERROR:
+          'ശബ്ദം തിരിച്ചറിയുന്നതിൽ തടസ്സം നേരിട്ടു. വീണ്ടും ശ്രമിക്കുകയോ ടൈപ്പ് ചെയ്യുകയോ ചെയ്യുക.',
+        LOW_CONFIDENCE:
+          'ശബ്ദം കാരണം ചില വാക്കുകൾ അവ്യക്തമാകാം. അയയ്ക്കുന്നതിന് മുൻപ് താഴെ പരിശോധിക്കുക.',
+      },
+    },
+
+    verifier: {
+      listeningHint:
+        'കേൾക്കുന്നു... നിങ്ങൾ പറയുന്നത് ഇവിടെ വരും. കഴിഞ്ഞാൽ "സ്ഥിരീകരിച്ച് അയയ്ക്കുക" അമർത്തുക.',
+      reviewHint: 'പരിശോധിക്കുക — ആവശ്യമെങ്കിൽ തിരുത്തി അയയ്ക്കുക',
+      placeholderListening:
+        'മലയാളത്തിൽ സംസാരിക്കുക... ചെറിയ ഇടവേളകളിൽ റെക്കോർഡിംഗ് നിൽക്കില്ല.',
+      inputAria: 'പറഞ്ഞ വാചകം പരിശോധിക്കുക',
+      nowSpeakingPrefix: 'ഇപ്പോൾ കേൾക്കുന്നത്:',
+      continuousNote:
+        'നിങ്ങൾ നിർത്തുന്നതുവരെ റെക്കോർഡിംഗ് തുടരും. ശരിയാണെങ്കിൽ "സ്ഥിരീകരിച്ച് അയയ്ക്കുക" അമർത്തുക.',
+      editNote:
+        '"കേൾക്കുക" അമർത്തി കേട്ടുനോക്കാം അല്ലെങ്കിൽ മുകളിൽ തിരുത്തി അയയ്ക്കാം.',
+      clearAndRetry: 'മായ്ച്ച് വീണ്ടും പറയുക',
+      confirmAndSend: 'സ്ഥിരീകരിച്ച് അയയ്ക്കുക',
+    },
+
+    fallbackInput: {
+      toggleBtn: 'അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യുക',
+      placeholder: 'നിങ്ങളുടെ കൃഷി സംശയം ഇവിടെ ടൈപ്പ് ചെയ്യുക...',
+      inputAria: 'നിങ്ങളുടെ കൃഷി സംശയം ടൈപ്പ് ചെയ്യുക',
+      sendAria: 'അയയ്ക്കുക',
+    },
+
+    speaker: {
+      listen: 'കേൾക്കുക',
+      replay: 'വീണ്ടും കേൾക്കുക',
+      stop: 'നിർത്തുക',
+      preparing: 'ശബ്ദം തയ്യാറാകുന്നു...',
+      stopAria: 'ശബ്ദം നിർത്തുക',
+      speakingPrefix: (nativeName) => `${nativeName} ഭാഷയിൽ കേൾക്കുന്നു...`,
+    },
+
+    tts: {
+      UNSUPPORTED:
+        'ഈ ബ്രൗസറിൽ ശബ്ദ സൗകര്യം ഇല്ല. മുകളിൽ കാണുന്ന നിർദ്ദേശം വായിക്കുക.',
+      NO_REGIONAL_VOICE: (nativeName) =>
+        `നിങ്ങളുടെ ബ്രൗസറിൽ ${nativeName} ശബ്ദമില്ല, ന്യൂറൽ ശബ്ദ സർവറും ലഭ്യമല്ല. സ്ക്രീനിലെ മറുപടി വായിക്കുക.`,
+      FALLBACK_NOTICE: (nativeName) =>
+        `സ്വാഭാവിക ${nativeName} ന്യൂറൽ ശബ്ദ സർവർ ലഭ്യമല്ലാത്തതിനാൽ ബ്രൗസറിന്റെ സാധാരണ ശബ്ദം ഉപയോഗിക്കുന്നു.`,
+      AUTOPLAY_BLOCKED:
+        'ഓട്ടോമാറ്റിക് ശബ്ദം ബ്രൗസർ തടഞ്ഞു. കേൾക്കാൻ "കേൾക്കുക" ബട്ടൺ അമർത്തുക.',
+      PLAYBACK_FAILED:
+        'ശബ്ദം പ്ലേ ചെയ്യാൻ കഴിഞ്ഞില്ല. മുകളിലെ നിർദ്ദേശം വായിക്കുക.',
+    },
+
+    assistantView: {
+      farmerLabel: 'നിങ്ങൾ',
+      assistantLabel: 'റൈതു മിത്ര',
+      chooseOptionHint:
+        'താഴെ നിന്ന് ഒന്ന് തിരഞ്ഞെടുക്കുക (അല്ലെങ്കിൽ സംസാരിക്കുക / ടൈപ്പ് ചെയ്യുക):',
+      officialLinksTitle: 'ഔദ്യോഗിക സർക്കാർ വെബ്സൈറ്റുകളും ലിങ്കുകളും:',
+      saveToNotesBtn: 'കുറിപ്പിൽ സൂക്ഷിക്കുക',
+      savedToNotesBtn: 'കുറിപ്പിൽ സൂക്ഷിച്ചു',
+      sidePanelTitle: 'സംസാരിച്ചോ ടൈപ്പ് ചെയ്തോ മറുപടി നൽകുക',
+      sidePanelSub: 'നിങ്ങൾ സ്ഥിരീകരിക്കുന്നതുവരെ റെക്കോർഡിംഗ് തുടരും',
+      newChatBtn: 'പുതിയ സംഭാഷണം',
+      languageBadge: (langName, regionLabel) =>
+        regionLabel ? `${langName} • ${regionLabel}` : langName,
+    },
+
+    history: {
+      title: 'പഴയ സംഭാഷണങ്ങൾ',
+      subtitle:
+        'മുൻപ് നടത്തിയ സംഭാഷണങ്ങൾ അതത് ഭാഷയിൽ തന്നെ കണ്ട് തുടരാം',
+      clearAllBtn: 'ചരിത്രം മായ്ക്കുക',
+      localNotice:
+        'ശ്രദ്ധിക്കുക: കർഷക ഐഡി, ചരിത്രം, കുറിപ്പുകൾ എന്നിവ ഈ ബ്രൗസറിൽ മാത്രമേ സൂക്ഷിക്കൂ.',
+      emptyTitle: 'പഴയ ചരിത്രമില്ല',
+      emptyDesc:
+        'നിങ്ങൾ ചോദിക്കുന്ന ഓരോ സംഭാഷണവും അതത് ഭാഷയിൽ ഇവിടെ സൂക്ഷിക്കും.',
+      speakNowBtn: 'ഇപ്പോൾ സംസാരിക്കുക',
+      firstQuestionLabel: 'ആദ്യ ചോദ്യം:',
+      latestAnswerLabel: 'അവസാന മറുപടി:',
+      questionsCount: (count) => `${count} ചോദ്യങ്ങൾ`,
+      savedInNotes: 'കുറിപ്പിലുണ്ട്',
+      saveNote: 'കുറിപ്പാക്കുക',
+      openBtn: 'തുറക്കുക',
+      continueBtn: 'തുടരുക',
+      originalLangTag: (nativeName) => `${nativeName}-ൽ സൂക്ഷിച്ചത്`,
+      today: 'ഇന്ന്',
+      yesterday: 'ഇന്നലെ',
+      intents: {
+        CROP_LOSS_COMPENSATION: 'വിളനാശ നഷ്ടപരിഹാരം / സഹായം',
+        GOVERNMENT_SCHEMES: 'സർക്കാർ പദ്ധതികൾ / സബ്സിഡി',
+        CROP_DISEASE: 'വിള രോഗം / കീട നിയന്ത്രണം',
+        GENERAL_AGRICULTURE: 'പൊതു കൃഷി നിർദ്ദേശങ്ങൾ',
+      },
+    },
+
+    notes: {
+      title: 'എന്റെ കൃഷി കുറിപ്പുകൾ',
+      subtitle:
+        'റൈതു മിത്ര നിർദ്ദേശങ്ങളും നിങ്ങളുടെ കൃഷി കാര്യങ്ങളും ഇവിടെ സൂക്ഷിക്കുക',
+      localNotice:
+        'ശ്രദ്ധിക്കുക: കുറിപ്പുകൾ ഈ ബ്രൗസറിൽ മാത്രമേ സൂക്ഷിക്കൂ.',
+      addTitle: 'പുതിയ കുറിപ്പ് എഴുതുക അല്ലെങ്കിൽ പറയുക',
+      dictateStart: 'പറഞ്ഞ് കുറിപ്പ് എഴുതുക',
+      dictateStop: 'റെക്കോർഡിംഗ് നിർത്തുക',
+      dictatingPrefix: 'കേൾക്കുന്നു...',
+      dictatingPrompt: 'നിങ്ങളുടെ കുറിപ്പ് പറയുക',
+      placeholder: 'ഉദാഹരണം: നാളെ രാവിലെ പാടത്തെ വെള്ളച്ചാലുകൾ ശരിയാക്കണം...',
+      inputAria: 'പുതിയ കുറിപ്പ് വിവരങ്ങൾ',
+      saveBtn: 'കുറിപ്പ് സേവ് ചെയ്യുക',
+      emptyTitle: 'കുറിപ്പുകളൊന്നും സേവ് ചെയ്തിട്ടില്ല',
+      emptyDesc:
+        'ഉപദേശത്തിലെ "കുറിപ്പിൽ സൂക്ഷിക്കുക" അമർത്തുക അല്ലെങ്കിൽ മുകളിൽ പുതിയ കുറിപ്പ് എഴുതുക.',
+      aiSource: 'റൈതു മിത്ര ഉപദേശം',
+      farmerSource: 'എന്റെ സ്വന്തം കുറിപ്പ്',
+      questionPrefix: 'ചോദ്യം:',
+      saveEditBtn: 'സേവ്',
+      cancelBtn: 'റദ്ദാക്കുക',
+      editBtn: 'തിരുത്തുക',
+      deleteBtn: 'കളയുക',
+      cropTags: ['നെല്ല്', 'മുളക്', 'പരുത്തി', 'നിലക്കടല', 'ചോളം', 'മറ്റുള്ളവ'],
+    },
+  },
+};
+
+export function getTranslations(languageId) {
+  const normalized = normalizeLanguageId(languageId);
+  return UI_TRANSLATIONS[normalized] || UI_TRANSLATIONS.en;
+}
+
+export function getLanguageSummaryLabel(languageId) {
+  const cfg = getLanguageConfig(languageId);
+  return `${cfg.nativeName} (${cfg.locale})`;
+}

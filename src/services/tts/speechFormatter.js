@@ -1,43 +1,80 @@
+/**
+ * Multilingual Speech Text Preparation & Sentence Segmentation.
+ *
+ * Strips URLs and verbose screen-only labels so spoken audio stays concise,
+ * friendly, and natural across English, Telugu, Tamil, Kannada, and Malayalam.
+ */
+
+import { normalizeLanguageId } from '../i18n/languageConfig.js';
 import { prepareTeluguSpeechText } from '../../utils/teluguSpeech.js';
 import { resolveSegmentProsody, SPEECH_STYLES } from './speechStyle.js';
 
-/**
- * Strips URLs and verbose screen-only artifacts so spoken output stays
- * conversational, clean, and concise.
- */
-export function sanitizeForSpokenTelugu(rawText) {
+export function prepareSpeechText(rawText, languageId = 'en') {
+  if (!rawText) return '';
+  const lang = normalizeLanguageId(languageId);
+
+  if (lang === 'te') {
+    return prepareTeluguSpeechText(rawText);
+  }
+
+  let cleaned = String(rawText)
+    .replace(/\*\*|__|`|#+/g, ' ')
+    .replace(/[•▪►]/g, ', ')
+    .replace(/^\s*\d+\.\s*/gm, '')
+    .replace(/\bRSK\b/g, 'Rythu Seva Kendra')
+    .replace(/\bVRO\b/g, 'Village Revenue Officer')
+    .replace(/\bMAO\b/g, 'Mandal Agricultural Officer')
+    .replace(/\be-Crop\b/gi, 'e Crop');
+
+  if (lang === 'en') {
+    cleaned = cleaned.replace(/\s*\/\s*/g, ' or ');
+  } else {
+    cleaned = cleaned.replace(/\s*\/\s*/g, ', ');
+  }
+
+  return cleaned
+    .replace(/\n{2,}/g, '. ')
+    .replace(/\n/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function sanitizeForSpokenOutput(rawText) {
   if (!rawText) return '';
 
-  const withoutUrls = rawText
+  const withoutUrls = String(rawText)
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/\bwww\.\S+/gi, '')
-    .replace(/\((?:apagrisnet|pmfby|te\.vikaspedia|angrau)[^)]*\)/gi, '');
+    .replace(
+      /\((?:apagrisnet|pmfby|te\.vikaspedia|vikaspedia|angrau|tnagrisnet|raitamitra|keralaagriculture)[^)]*\)/gi,
+      ''
+    );
 
   return withoutUrls.replace(/[ \t]{2,}/g, ' ').trim();
 }
 
-/**
- * Breaks a conversational Telugu response into natural sentence-level segments,
- * keeping question marks intact for rising intonation and adding natural pauses.
- */
+// Keep legacy export name so existing tests/callers keep working seamlessly
+export const sanitizeForSpokenTelugu = sanitizeForSpokenOutput;
+
 export function buildSpeechSegments(
   rawText,
   baseStyle = SPEECH_STYLES.FRIENDLY,
-  maxSegmentLength = 135
+  languageId = 'en',
+  maxSegmentLength = 140
 ) {
-  const cleaned = sanitizeForSpokenTelugu(rawText);
+  const lang = normalizeLanguageId(languageId);
+  const cleaned = sanitizeForSpokenOutput(rawText);
   if (!cleaned) return [];
 
   const lines = cleaned
     .split(/\n+/)
-    .map((line) => prepareTeluguSpeechText(line))
+    .map((line) => prepareSpeechText(line, lang))
     .map((line) => line.trim())
     .filter(Boolean);
 
   const rawSentences = [];
 
   for (const line of lines) {
-    // Split sentences while preserving trailing `?` or `!` for prosody detection
     const parts = line.match(/[^।.?!]+(?:[।.?!]+|$)/g) || [line];
     for (const part of parts) {
       const trimmed = part.replace(/^\s*[.,]+\s*/, '').trim();
@@ -48,7 +85,6 @@ export function buildSpeechSegments(
         continue;
       }
 
-      // Split overly long sentences at comma boundaries cleanly
       const subParts = trimmed.split(/,\s*/);
       let buffer = '';
       for (let i = 0; i < subParts.length; i += 1) {
@@ -71,6 +107,7 @@ export function buildSpeechSegments(
     const prosody = resolveSegmentProsody(baseStyle, sentence, isLast);
     return {
       index: idx,
+      languageId: lang,
       text: sentence,
       ...prosody,
     };

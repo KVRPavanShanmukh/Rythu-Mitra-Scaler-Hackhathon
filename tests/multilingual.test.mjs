@@ -1,0 +1,497 @@
+/**
+ * Automated Verification Suite for Rythu Mitra Multilingual South Indian Assistant.
+ * Covers all 20 required test scenarios plus Vercel serverless `/api/tts` compatibility.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  DEFAULT_LANGUAGE,
+  getLanguageConfig,
+  SUPPORTED_LANGUAGES,
+} from '../src/services/i18n/languageConfig.js';
+import {
+  clearLanguagePreferences,
+  loadLanguagePreferences,
+  saveLanguagePreferences,
+} from '../src/services/i18n/languageManager.js';
+import {
+  inferRegionFromCoordinates,
+  requestApproximateLocationSuggestion,
+} from '../src/services/i18n/languageDetection.js';
+import {
+  getRegionsForLanguage,
+  normalizeRegionalExpressions,
+} from '../src/services/i18n/regionalVocabulary.js';
+import { getTranslations } from '../src/services/i18n/translations.js';
+import {
+  getSpeechMessages,
+  getSpeechRecognitionConfig,
+} from '../src/services/speech/speechRecognitionConfig.js';
+import {
+  getVoiceProfile,
+  resolveNeuralVoice,
+  VOICE_REGISTRY,
+} from '../src/services/tts/voiceRegistry.js';
+import {
+  getBrowserTtsMessages,
+  selectBestVoiceForLanguage,
+} from '../src/services/tts/browserTtsProvider.js';
+import { buildSpeechSegments } from '../src/services/tts/speechFormatter.js';
+import {
+  classifyAgriculturalIntent,
+  getAgriculturalAdviceWithMeta,
+  INTENTS,
+} from '../src/services/agriAssistant.js';
+import {
+  fetchFarmerById,
+  registerFarmer,
+  updateFarmerProfile,
+} from '../src/services/farmerApi.js';
+import { normalizeConversationRecord } from '../src/utils/storage.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// Mock browser localStorage in memory for persistence & farmer data tests
+function createMemoryStorage() {
+  const store = new Map();
+  return {
+    getItem(key) {
+      return store.has(key) ? store.get(key) : null;
+    },
+    setItem(key, value) {
+      store.set(key, String(value));
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+    clear() {
+      store.clear();
+    },
+    snapshot() {
+      return new Map(store);
+    },
+    restore(snap) {
+      store.clear();
+      for (const [k, v] of snap.entries()) store.set(k, v);
+    },
+  };
+}
+
+globalThis.localStorage = createMemoryStorage();
+
+test('1. Default language is English (en-IN)', () => {
+  globalThis.localStorage.clear();
+  const prefs = loadLanguagePreferences();
+  assert.equal(DEFAULT_LANGUAGE, 'en');
+  assert.equal(prefs.languageId, 'en');
+  assert.equal(getLanguageConfig(prefs.languageId).locale, 'en-IN');
+});
+
+test('2. Denying location permission keeps English and never blocks', async () => {
+  globalThis.localStorage.clear();
+  const mockGeo = {
+    getCurrentPosition(_success, errorCb) {
+      errorCb({ code: 1, PERMISSION_DENIED: 1 });
+    },
+  };
+  const result = await requestApproximateLocationSuggestion(mockGeo);
+  assert.equal(result.permission, 'denied');
+  assert.equal(result.suggestion.status, 'denied');
+  const prefs = loadLanguagePreferences();
+  assert.equal(prefs.languageId, 'en');
+});
+
+test('3. Allowing location suggests a language without switching automatically or storing GPS', async () => {
+  globalThis.localStorage.clear();
+  // Guntur / Vijayawada coordinates -> Andhra Pradesh -> suggests Telugu
+  const mockGeo = {
+    getCurrentPosition(successCb) {
+      successCb({ coords: { latitude: 16.5062, longitude: 80.648 } });
+    },
+  };
+  const beforeSnap = globalThis.localStorage.snapshot();
+  const result = await requestApproximateLocationSuggestion(mockGeo);
+  assert.equal(result.permission, 'granted');
+  assert.equal(result.suggestion.status, 'suggested');
+  assert.equal(result.suggestion.stateName, 'Andhra Pradesh');
+  assert.equal(result.suggestion.suggestedLanguage, 'te');
+  // Language stays 'en' until user explicitly accepts
+  assert.equal(loadLanguagePreferences().languageId, 'en');
+  // Coordinates are never persisted anywhere in storage or suggestion result
+  const serializedResult = JSON.stringify(result);
+  assert.equal(serializedResult.includes('16.5062'), false);
+  assert.equal(serializedResult.includes('80.648'), false);
+  assert.deepEqual(globalThis.localStorage.snapshot(), beforeSnap);
+
+  // Tamil Nadu (Madurai), Karnataka (Hubballi), Kerala (Thrissur) & ambiguous metro check
+  assert.equal(inferRegionFromCoordinates(9.9252, 78.1198).suggestedLanguage, 'ta');
+  assert.equal(inferRegionFromCoordinates(15.3647, 75.124).suggestedLanguage, 'kn');
+  assert.equal(inferRegionFromCoordinates(10.5276, 76.2144).suggestedLanguage, 'ml');
+  assert.equal(inferRegionFromCoordinates(12.9716, 77.5946).status, 'ambiguous');
+});
+
+test('4-8. User can manually select Telugu, Tamil, Kannada, Malayalam, and return to English', () => {
+  globalThis.localStorage.clear();
+  assert.deepEqual(
+    SUPPORTED_LANGUAGES.map((l) => l.id),
+    ['en', 'te', 'ta', 'kn', 'ml']
+  );
+
+  for (const lang of ['te', 'ta', 'kn', 'ml', 'en']) {
+    const saved = saveLanguagePreferences({ languageId: lang });
+    assert.equal(saved.languageId, lang);
+    assert.equal(loadLanguagePreferences().languageId, lang);
+    assert.ok(getTranslations(lang).verifier.confirmAndSend.length > 0);
+  }
+});
+
+test('9. Selected language survives simulated browser refresh', () => {
+  saveLanguagePreferences({ languageId: 'ta', regionId: 'kongu' });
+  const rawStoreSnapshot = globalThis.localStorage.snapshot();
+  // Simulate reloading page with intact localStorage
+  globalThis.localStorage.restore(rawStoreSnapshot);
+  const restored = loadLanguagePreferences();
+  assert.equal(restored.languageId, 'ta');
+  assert.equal(restored.regionId, 'kongu');
+});
+
+test('10-12. Speech recognition locale switches dynamically, stays continuous, and enforces manual verification', () => {
+  const expectedLocales = {
+    en: 'en-IN',
+    te: 'te-IN',
+    ta: 'ta-IN',
+    kn: 'kn-IN',
+    ml: 'ml-IN',
+  };
+  for (const [langId, expectedLocale] of Object.entries(expectedLocales)) {
+    const cfg = getSpeechRecognitionConfig(langId);
+    assert.equal(cfg.recognitionLang, expectedLocale);
+    assert.equal(cfg.continuous, true);
+    assert.equal(cfg.interimResults, true);
+    assert.equal(cfg.supportsDistrictAccents, false);
+    assert.ok(getSpeechMessages(langId).errors.LOCALE_UNSUPPORTED);
+  }
+
+  // Verify hook and UI source explicitly enforce continuous = true, safe halt on lang change, and manual confirm send (no auto-submit)
+  const recognitionSrc = readFileSync(
+    join(process.cwd(), 'src/services/speech/multilingualSpeechRecognition.js'),
+    'utf8'
+  );
+  const verifierSrc = readFileSync(
+    join(process.cwd(), 'src/components/SpokenDraftVerifier.jsx'),
+    'utf8'
+  );
+  assert.match(recognitionSrc, /prevLanguageIdRef\.current !== speechConfig\.languageId/);
+  assert.match(recognitionSrc, /safeHaltRecognition/);
+  assert.match(verifierSrc, /onConfirmSend/);
+  assert.equal(verifierSrc.includes('handleFarmerMessage('), false);
+});
+
+test('13. All five languages classify crop loss / compensation intent properly', () => {
+  const queries = {
+    en: 'My paddy crop was completely damaged because of heavy rain.',
+    te: 'నా వరి పంట భారీ వర్షాల వల్ల నాశనం అయింది.',
+    ta: 'கனமழையால் என்னுடைய நெற்பயிர் முழுவதும் சேதமடைந்துவிட்டது.',
+    kn: 'ಭಾರಿ ಮಳೆಯಿಂದ ನನ್ನ ಭತ್ತದ ಬೆಳೆ ಸಂಪೂರ್ಣ ಹಾನಿಯಾಗಿದೆ.',
+    ml: 'കനത്ത മഴ കാരണം എന്റെ നെൽകൃഷി നശിച്ചുപോയി.',
+  };
+
+  for (const [lang, msg] of Object.entries(queries)) {
+    const res = getAgriculturalAdviceWithMeta(msg, [], { languageId: lang });
+    assert.equal(
+      res.intent,
+      INTENTS.CROP_LOSS_COMPENSATION,
+      `Failed loss intent for ${lang}`
+    );
+    assert.equal(res.languageId, lang);
+    assert.ok(res.voiceText.length > 0 && res.voiceText.length < 240);
+    assert.ok(res.options.length > 0);
+  }
+});
+
+test('14. All five languages classify crop disease intent and produce cautious/curious flow', () => {
+  const queries = {
+    en: 'My chilli crop leaves are turning yellow with spots.',
+    te: 'నా మిర్చి ఆకులపై మచ్చలు వచ్చి పసుపుగా మారుతున్నాయి.',
+    ta: 'என் மிளகாய் செடியில் இலைகளில் புள்ளிகள் மற்றும் மஞ்சள் நிறம் தெரிகிறது.',
+    kn: 'ನನ್ನ ಮೆಣಸಿನಕಾಯಿ ಎಲೆಗಳ ಮೇಲೆ ಚುಕ್ಕೆಗಳು ಮತ್ತು ಹಳದಿ ಬಣ್ಣ ಕಾಣುತ್ತಿದೆ.',
+    ml: 'എന്റെ പച്ചമുളക് ഇലകളിൽ പുള്ളികളും മഞ്ഞനിറവും കാണുന്നു.',
+  };
+
+  for (const [lang, msg] of Object.entries(queries)) {
+    const norm = normalizeRegionalExpressions(msg, lang);
+    const classified = classifyAgriculturalIntent(norm, []);
+    assert.equal(
+      classified.primaryIntent,
+      INTENTS.CROP_DISEASE,
+      `Failed disease intent for ${lang}`
+    );
+
+    const turn1 = getAgriculturalAdviceWithMeta(msg, [], { languageId: lang });
+    assert.equal(turn1.intent, INTENTS.CROP_DISEASE);
+    assert.ok(turn1.options.length > 0);
+  }
+});
+
+test('15. Full existing Telugu multi-turn compensation conversation flow works end-to-end', () => {
+  const turns = [];
+  const t1Msg = 'నా వరి పంట భారీ వర్షాల వల్ల నాశనం అయింది.';
+  const r1 = getAgriculturalAdviceWithMeta(t1Msg, turns, {
+    languageId: 'te',
+    regionId: 'coastal',
+  });
+  assert.equal(r1.intent, INTENTS.CROP_LOSS_COMPENSATION);
+  assert.match(r1.text, /అయ్యో! మీ వరి పంట దెబ్బతిందా\?/);
+  turns.push({ question: t1Msg, answer: r1.text, intent: r1.intent, options: r1.options });
+
+  const replies = [
+    'విజయవాడ దగ్గర గన్నవరం',
+    '2 ఎకరాలు',
+    'మొత్తం పంట నాశనమైంది',
+    'నిన్న',
+    'అవును',
+  ];
+
+  let lastResult = r1;
+  for (const reply of replies) {
+    lastResult = getAgriculturalAdviceWithMeta(reply, turns, {
+      languageId: 'te',
+      regionId: 'coastal',
+    });
+    assert.equal(lastResult.intent, INTENTS.CROP_LOSS_COMPENSATION);
+    turns.push({
+      question: reply,
+      answer: lastResult.text,
+      intent: lastResult.intent,
+      options: lastResult.options,
+    });
+  }
+
+  assert.ok(lastResult.links.some((l) => l.url.includes('pmfby.gov.in')));
+  assert.equal(lastResult.collectedSummary.location, 'విజయవాడ దగ్గర గన్నవరం');
+  assert.equal(lastResult.collectedSummary.acres, '2 ఎకరాలు');
+  assert.equal(lastResult.collectedSummary.insurance, 'అవును');
+  // Spoken voiceText never leaks URLs
+  assert.equal(/https?:\/\//.test(lastResult.voiceText), false);
+});
+
+test('16. Selecting regional context does not change selected language', () => {
+  saveLanguagePreferences({ languageId: 'ta', regionId: 'chennai_north' });
+  const taRegions = getRegionsForLanguage('ta');
+  assert.ok(taRegions.length >= 3);
+  const updated = saveLanguagePreferences({ regionId: 'madurai_south' });
+  assert.equal(updated.languageId, 'ta');
+  assert.equal(updated.regionId, 'madurai_south');
+});
+
+test('17. Unsupported or wrong-gender TTS browser voices fail transparently without falling back to English or wrong gender', () => {
+  const onlyEnglishVoices = [
+    { name: 'Google US English', lang: 'en-US' },
+    { name: 'Microsoft Neerja', lang: 'en-IN' },
+  ];
+  assert.equal(selectBestVoiceForLanguage(onlyEnglishVoices, 'ta'), null);
+  assert.equal(selectBestVoiceForLanguage(onlyEnglishVoices, 'kn'), null);
+  assert.equal(selectBestVoiceForLanguage(onlyEnglishVoices, 'ml'), null);
+  assert.equal(selectBestVoiceForLanguage(onlyEnglishVoices, 'te'), null);
+  assert.ok(selectBestVoiceForLanguage(onlyEnglishVoices, 'en'));
+
+  // Opposite-gender named browser voices must be rejected
+  assert.equal(
+    selectBestVoiceForLanguage(
+      [{ name: 'Microsoft Sapna Online (Natural) - Kannada (India)', lang: 'kn-IN' }],
+      'kn'
+    ),
+    null
+  );
+  assert.equal(
+    selectBestVoiceForLanguage(
+      [{ name: 'Microsoft Sobhana Online (Natural) - Malayalam (India)', lang: 'ml-IN' }],
+      'ml'
+    ),
+    null
+  );
+  assert.equal(
+    selectBestVoiceForLanguage(
+      [{ name: 'Microsoft Mohan Online (Natural) - Telugu (India)', lang: 'te-IN' }],
+      'te'
+    ),
+    null
+  );
+
+  // Matching-gender browser voices are chosen over opposite-gender ones
+  const knMixed = [
+    { name: 'Microsoft Sapna Online', lang: 'kn-IN' },
+    { name: 'Microsoft Gagan Online', lang: 'kn-IN' },
+  ];
+  assert.equal(selectBestVoiceForLanguage(knMixed, 'kn')?.name, 'Microsoft Gagan Online');
+
+  const mlMixed = [
+    { name: 'Microsoft Sobhana Online', lang: 'ml-IN' },
+    { name: 'Microsoft Midhun Online', lang: 'ml-IN' },
+  ];
+  assert.equal(selectBestVoiceForLanguage(mlMixed, 'ml')?.name, 'Microsoft Midhun Online');
+
+  const taMsgs = getBrowserTtsMessages('ta');
+  assert.match(taMsgs.NO_REGIONAL_VOICE, /தமிழ்/);
+  const mlMsgs = getBrowserTtsMessages('ml');
+  assert.match(mlMsgs.NO_REGIONAL_VOICE, /മലയാളം/);
+});
+
+test('18. Neural TTS voice registry & providers use exact requested primary voices and genders', async () => {
+  const expected = {
+    en: { voice: 'en-IN-NeerjaExpressiveNeural', gender: 'Female', locale: 'en-IN' },
+    te: { voice: 'te-IN-ShrutiNeural', gender: 'Female', locale: 'te-IN' },
+    ta: { voice: 'ta-IN-PallaviNeural', gender: 'Female', locale: 'ta-IN' },
+    kn: { voice: 'kn-IN-GaganNeural', gender: 'Male', locale: 'kn-IN' },
+    ml: { voice: 'ml-IN-MidhunNeural', gender: 'Male', locale: 'ml-IN' },
+  };
+
+  for (const [lang, cfg] of Object.entries(expected)) {
+    assert.equal(resolveNeuralVoice(lang), cfg.voice);
+    const profile = getVoiceProfile(lang);
+    assert.equal(profile.providers.neural.voiceName, cfg.voice);
+    assert.equal(profile.providers.neural.gender, cfg.gender);
+    assert.equal(profile.providers.neural.locale, cfg.locale);
+    assert.equal(profile.providers.browser.preferredGender, cfg.gender);
+    assert.equal(profile.providers.neural.verified, true);
+    assert.equal(profile.providers.neural.requiresCredentials, false);
+
+    const segments = buildSpeechSegments(
+      'First step ready.\nWhat should we check next?',
+      'FRIENDLY',
+      lang
+    );
+    assert.equal(segments.length, 2);
+    assert.equal(segments[0].languageId, lang);
+    assert.equal(segments[1].style, 'CURIOUS');
+  }
+
+  // Ensure removed female Kannada/Malayalam voices are never resolved as primary or fallback
+  assert.notEqual(resolveNeuralVoice('kn'), 'kn-IN-SapnaNeural');
+  assert.equal(resolveNeuralVoice('kn', 'kn-IN-SapnaNeural'), 'kn-IN-GaganNeural');
+  assert.notEqual(resolveNeuralVoice('ml'), 'ml-IN-SobhanaNeural');
+  assert.equal(resolveNeuralVoice('ml', 'ml-IN-SobhanaNeural'), 'ml-IN-MidhunNeural');
+  assert.equal(resolveNeuralVoice('ta', 'en-US-EvilVoice'), 'ta-IN-PallaviNeural');
+
+  // Verify createNeuralTtsProvider sends exact primary voice per language to /api/tts
+  const { createNeuralTtsProvider } = await import('../src/services/tts/neuralTtsProvider.js');
+  const originalFetch = globalThis.fetch;
+  const sentPayloads = [];
+  globalThis.fetch = async (_url, init) => {
+    sentPayloads.push(JSON.parse(init.body));
+    return {
+      ok: true,
+      async blob() {
+        return new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' });
+      },
+    };
+  };
+  try {
+    const provider = createNeuralTtsProvider();
+    for (const [lang, cfg] of Object.entries(expected)) {
+      await provider.fetchAudioBlob(
+        { text: 'Hello sample', neuralRate: 0.94, neuralPitch: '+0Hz' },
+        lang
+      );
+      const last = sentPayloads[sentPayloads.length - 1];
+      assert.equal(last.languageId, lang);
+      assert.equal(last.voice, cfg.voice);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(VOICE_REGISTRY.kn.providers.neural.voiceName, 'kn-IN-GaganNeural');
+  assert.equal(VOICE_REGISTRY.ml.providers.neural.voiceName, 'ml-IN-MidhunNeural');
+});
+
+test('19-20. Switching languages preserves Farmer ID, saved Notes, History, and original conversation language', async () => {
+  globalThis.localStorage.clear();
+  const { farmer } = await registerFarmer({ customId: '54321', languageId: 'te' });
+  const convRecord = {
+    id: 'conv-te-1',
+    languageId: 'te',
+    intent: INTENTS.CROP_LOSS_COMPENSATION,
+    cropLabel: 'వరి',
+    turns: [
+      {
+        id: 't-1',
+        languageId: 'te',
+        question: 'నా వరి పంట దెబ్బతింది',
+        answer: 'అయ్యో! మీ వరి పంట దెబ్బతిందా?',
+        voiceText: 'అయ్యో!',
+      },
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  const noteRecord = {
+    id: 'note-1',
+    languageId: 'te',
+    source: 'farmer',
+    cropLabel: 'వరి',
+    text: 'రేపు ఆర్ఎస్కే వెళ్లాలి',
+    createdAt: new Date().toISOString(),
+  };
+
+  await updateFarmerProfile(farmer.id, {
+    history: [convRecord],
+    notes: [noteRecord],
+    slangId: 'coastal',
+    slangLabel: 'కోస్తా ఆంధ్ర',
+  });
+
+  // Switch user UI languages multiple times
+  saveLanguagePreferences({ languageId: 'ta', regionId: 'kongu' });
+  await updateFarmerProfile(farmer.id, {
+    languageId: 'ta',
+    slangId: 'kongu',
+    slangLabel: 'கொங்கு',
+  });
+  saveLanguagePreferences({ languageId: 'ml', regionId: 'malabar' });
+  await updateFarmerProfile(farmer.id, {
+    languageId: 'ml',
+    slangId: 'malabar',
+    slangLabel: 'മലബാർ',
+  });
+
+  const fetched = await fetchFarmerById('54321');
+  assert.equal(fetched.id, '54321');
+  assert.equal(fetched.history.length, 1);
+  assert.equal(fetched.notes.length, 1);
+  assert.equal(fetched.notes[0].text, 'రేపు ఆర్ఎస్కే వెళ్లాలి');
+
+  const reopenedConv = normalizeConversationRecord(fetched.history[0]);
+  // Preserves original conversation language even when UI is now Malayalam!
+  assert.equal(reopenedConv.languageId, 'te');
+  assert.equal(reopenedConv.turns[0].answer, 'అయ్యో! మీ వరి పంట దెబ్బతిందా?');
+});
+
+test('Deployment check: Vercel api/tts.js handler handles POST & validation properly', async () => {
+  const { default: vercelHandler } = await import('../api/tts.js');
+  let status = 0;
+  let headers = {};
+  let body = '';
+  const mockRes = {
+    set statusCode(code) {
+      status = code;
+    },
+    setHeader(k, v) {
+      headers[k] = v;
+    },
+    end(chunk) {
+      body = chunk ? chunk.toString() : '';
+    },
+  };
+
+  await vercelHandler({ method: 'POST', body: { text: '' } }, mockRes);
+  assert.equal(status, 400);
+  assert.equal(JSON.parse(body).error, 'Text is required');
+  assert.equal(headers['Content-Type'], 'application/json');
+
+  // Verify cleanup of prefs helper works
+  clearLanguagePreferences();
+  assert.equal(loadLanguagePreferences().languageId, 'en');
+});

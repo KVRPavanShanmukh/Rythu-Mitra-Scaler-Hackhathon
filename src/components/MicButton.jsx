@@ -1,6 +1,14 @@
 import { Mic, Square } from 'lucide-react';
+import { getTranslations } from '../services/i18n/translations';
 
-export function MicButton({ isListening, isProcessing, onToggle, size = 'large' }) {
+export function MicButton({
+  languageId = 'en',
+  isListening,
+  isProcessing,
+  onToggle,
+  size = 'large',
+}) {
+  const t = getTranslations(languageId);
   const isCompact = size === 'compact';
   const circleDimensions = isCompact
     ? 'h-20 w-20 sm:h-22 sm:w-22'
@@ -28,7 +36,7 @@ export function MicButton({ isListening, isProcessing, onToggle, size = 'large' 
           onClick={onToggle}
           disabled={isProcessing}
           aria-pressed={isListening}
-          aria-label={isListening ? 'రికార్డింగ్ ఆపండి' : 'మాట్లాడండి'}
+          aria-label={isListening ? t.mic.stopAria : t.mic.startAria}
           className={`relative z-10 flex items-center justify-center rounded-full shadow-lg transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1B7A3E]/40 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${circleDimensions} ${
             isListening
               ? 'bg-[#DC2626] text-white ring-4 ring-[#FEE2E2] hover:bg-[#B91C1C]'
@@ -48,7 +56,7 @@ export function MicButton({ isListening, isProcessing, onToggle, size = 'large' 
           isCompact ? 'text-base sm:text-lg' : 'text-xl sm:text-2xl'
         } ${isListening ? 'text-[#B91C1C]' : 'text-[#145E2F]'}`}
       >
-        {isListening ? 'ఆపండి' : 'మాట్లాడండి'}
+        {isListening ? t.mic.stop : t.mic.start}
       </span>
     </div>
   );

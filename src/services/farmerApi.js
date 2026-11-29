@@ -34,7 +34,7 @@ function generateUniqueFarmerId(existingFarmers) {
       return candidate;
     }
   }
-  throw new Error('ప్రత్యేక ఐడీ తయారు చేయలేకపోయాము.');
+  throw new Error('Could not generate a unique Farmer ID.');
 }
 
 export function getSavedFarmerId() {
@@ -63,7 +63,7 @@ export function setSavedFarmerId(id) {
  * If a requested custom 5-6 digit ID is already assigned to another farmer,
  * automatically generates and assigns a new unique random 5-6 digit ID instead.
  */
-export async function registerFarmer({ customId = '' } = {}) {
+export async function registerFarmer({ customId = '', languageId = 'en' } = {}) {
   const farmersMap = readFarmersCache();
   const requestedId = typeof customId === 'string' ? customId.trim() : '';
 
@@ -72,7 +72,7 @@ export async function registerFarmer({ customId = '' } = {}) {
 
   if (requestedId) {
     if (!isValidFarmerId(requestedId)) {
-      throw new Error('దయచేసి 5 లేదా 6 అంకెల ఐడీ మాత్రమే ఇవ్వండి.');
+      throw new Error('Please enter a valid 5 or 6 digit Farmer ID.');
     }
 
     if (farmersMap[requestedId]) {
@@ -88,6 +88,7 @@ export async function registerFarmer({ customId = '' } = {}) {
   const now = new Date().toISOString();
   const newFarmer = {
     id: farmerId,
+    languageId,
     stateId: '',
     stateLabel: '',
     slangId: '',
@@ -109,9 +110,7 @@ export async function fetchFarmerById(farmerId) {
   const farmersMap = readFarmersCache();
   const found = farmersMap[cleanId];
   if (!found) {
-    throw new Error(
-      'ఈ ఐడీతో ఖాతా కనిపించలేదు. దయచేసి ఐడీని సరిచూడండి లేదా కొత్త ఐడీ తీసుకోండి.'
-    );
+    throw new Error('No account found with this Farmer ID.');
   }
   return found;
 }
@@ -121,11 +120,14 @@ export async function updateFarmerProfile(farmerId, updates) {
   const farmersMap = readFarmersCache();
   const existing = farmersMap[cleanId];
   if (!existing) {
-    throw new Error('రైతు ఐడీ కనిపించలేదు.');
+    throw new Error('Farmer ID not found.');
   }
 
   const updated = {
     ...existing,
+    ...(typeof updates.languageId === 'string'
+      ? { languageId: updates.languageId }
+      : {}),
     ...(typeof updates.stateId === 'string' ? { stateId: updates.stateId } : {}),
     ...(typeof updates.stateLabel === 'string'
       ? { stateLabel: updates.stateLabel }

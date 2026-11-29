@@ -11,12 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
-import { formatTeluguTimestamp } from '../utils/storage';
+import { getTranslations } from '../services/i18n/translations';
+import { formatLocalizedTimestamp } from '../utils/storage';
 import { SpeakerButton } from './SpeakerButton';
 
-const CROP_OPTIONS = ['వరి', 'మిర్చి', 'పత్తి', 'వేరుశనగ', 'మొక్కజొన్న', 'ఇతర'];
-
 export function NotesView({
+  languageId = 'en',
   notes,
   speakingMessageId,
   loadingMessageId,
@@ -28,10 +28,17 @@ export function NotesView({
   onUpdateNote,
   onDeleteNote,
 }) {
+  const t = getTranslations(languageId);
+  const cropOptions = t.notes.cropTags;
+
   const [draftText, setDraftText] = useState('');
-  const [selectedCrop, setSelectedCrop] = useState('వరి');
+  const [selectedCrop, setSelectedCrop] = useState(cropOptions[0]);
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [editingText, setEditingText] = useState('');
+
+  useEffect(() => {
+    setSelectedCrop(cropOptions[0]);
+  }, [languageId, cropOptions]);
 
   const {
     isSupported: isVoiceNoteSupported,
@@ -42,7 +49,7 @@ export function NotesView({
     resetTranscript,
     startListening,
     stopListening,
-  } = useSpeechRecognition();
+  } = useSpeechRecognition({ languageId });
 
   useEffect(() => {
     if (dictationTranscript) {
@@ -66,6 +73,7 @@ export function NotesView({
     const trimmed = draftText.trim();
     if (!trimmed) return;
     onAddNote({
+      languageId,
       cropLabel: selectedCrop,
       text: trimmed,
       source: 'farmer',
@@ -92,18 +100,14 @@ export function NotesView({
       <div className="rounded-3xl border border-[#D7E8DA] bg-white px-5 py-4 shadow-xs">
         <h2 className="flex items-center gap-2 text-xl font-bold text-[#13301E]">
           <NotebookPen className="h-6 w-6 text-[#1B7A3E]" aria-hidden="true" />
-          <span>నా పంట నోట్స్</span>
+          <span>{t.notes.title}</span>
         </h2>
-        <p className="mt-0.5 text-sm text-[#4B6855]">
-          రైతు మిత్ర చెప్పిన సలహాలు మరియు మీ పొలం పనుల వివరాలను ఇక్కడ భద్రపరచుకోండి
-        </p>
+        <p className="mt-0.5 text-sm text-[#4B6855]">{t.notes.subtitle}</p>
       </div>
 
       <div className="flex items-start gap-2 rounded-2xl border border-[#D7E8DA] bg-[#F7FBF8] px-4 py-2.5 text-xs font-medium text-[#4B6855]">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1B7A3E]" aria-hidden="true" />
-        <span>
-          గమనిక: మీ నోట్స్ ఈ బ్రౌజర్ మరియు డివైజ్‌లో మాత్రమే సేవ్ అవుతాయి. వేరే డివైజ్‌లో లేదా బ్రౌజర్ డేటా తొలగిస్తే కనిపించవు.
-        </span>
+        <span>{t.notes.localNotice}</span>
       </div>
 
       {ttsNotice && (
@@ -115,14 +119,13 @@ export function NotesView({
         </div>
       )}
 
-      {/* Add Personal Voice or Text Note */}
       <form
         onSubmit={handleSaveNewNote}
         className="rounded-3xl border border-[#CBE2CF] bg-white p-5 shadow-sm sm:p-6"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-base font-bold text-[#145E2F]">
-            కొత్త నోట్ రాయండి లేదా మాట్లాడండి
+            {t.notes.addTitle}
           </span>
 
           {isVoiceNoteSupported && (
@@ -138,12 +141,12 @@ export function NotesView({
               {isDictating ? (
                 <>
                   <Square className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>రికార్డింగ్ ఆపండి</span>
+                  <span>{t.notes.dictateStop}</span>
                 </>
               ) : (
                 <>
                   <Mic className="h-4 w-4" aria-hidden="true" />
-                  <span>మాట్లాడి నోట్ రాయండి</span>
+                  <span>{t.notes.dictateStart}</span>
                 </>
               )}
             </button>
@@ -151,7 +154,7 @@ export function NotesView({
         </div>
 
         <div className="mb-3 flex flex-wrap gap-2">
-          {CROP_OPTIONS.map((crop) => (
+          {cropOptions.map((crop) => (
             <button
               key={crop}
               type="button"
@@ -169,9 +172,9 @@ export function NotesView({
 
         {isDictating && (
           <p className="mb-2 rounded-xl bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#B91C1C]">
-            వింటున్నాను...{' '}
+            {t.notes.dictatingPrefix}{' '}
             {[dictationTranscript, dictationInterim].filter(Boolean).join(' ') ||
-              'మీ నోట్ తెలుగులో చెప్పండి'}
+              t.notes.dictatingPrompt}
           </p>
         )}
         {dictationError && (
@@ -184,8 +187,8 @@ export function NotesView({
           rows={3}
           value={draftText}
           onChange={(e) => setDraftText(e.target.value)}
-          placeholder="ఉదాహరణ: రేపు ఉదయం పొలంలో నీటి కాలువలు సరిచేయాలి..."
-          aria-label="కొత్త నోట్ వివరాలు"
+          placeholder={t.notes.placeholder}
+          aria-label={t.notes.inputAria}
           className="w-full rounded-2xl border border-[#CBE2CF] bg-[#F8FCF9] p-3.5 text-base text-[#13301E] placeholder-[#6B8574] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
         />
 
@@ -196,26 +199,24 @@ export function NotesView({
             className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#1B7A3E] px-5 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-[#145E2F] disabled:cursor-not-allowed disabled:opacity-45 sm:text-base"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>నోట్ సేవ్ చేయండి</span>
+            <span>{t.notes.saveBtn}</span>
           </button>
         </div>
       </form>
 
-      {/* Saved Notes List */}
       {notes.length === 0 ? (
         <div className="rounded-3xl border border-[#D7E8DA] bg-white px-6 py-10 text-center shadow-xs">
           <p className="text-base font-bold text-[#13301E]">
-            ఇంకా నోట్స్ ఏమీ సేవ్ చేయలేదు
+            {t.notes.emptyTitle}
           </p>
-          <p className="mt-1 text-sm text-[#4B6855]">
-            “మాట్లాడండి” విభాగంలో రైతు మిత్ర సలహాపై ఉన్న “నోట్స్‌లో సేవ్ చేయండి” బటన్ నొక్కండి లేదా పైన కొత్త నోట్ రాయండి.
-          </p>
+          <p className="mt-1 text-sm text-[#4B6855]">{t.notes.emptyDesc}</p>
         </div>
       ) : (
         <div className="flex flex-col gap-4">
           {notes.map((note) => {
             const speakId = `note-${note.id}`;
             const isEditing = editingNoteId === note.id;
+            const noteLang = note.languageId || languageId;
 
             return (
               <article
@@ -225,20 +226,20 @@ export function NotesView({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-full bg-[#E8F5EC] px-3 py-1 text-xs font-bold text-[#145E2F]">
-                      {note.cropLabel || 'పంట నోట్'}
+                      {note.cropLabel || cropOptions[cropOptions.length - 1]}
                     </span>
                     <span className="rounded-full border border-[#D7E8DA] bg-[#F7FBF8] px-2.5 py-0.5 text-xs font-semibold text-[#4B6855]">
-                      {note.source === 'ai' ? 'రైతు మిత్ర సలహా' : 'నా స్వంత నోట్'}
+                      {note.source === 'ai' ? t.notes.aiSource : t.notes.farmerSource}
                     </span>
                   </div>
                   <span className="text-xs font-medium text-[#4B6855]">
-                    {formatTeluguTimestamp(note.createdAt)}
+                    {formatLocalizedTimestamp(note.createdAt, languageId)}
                   </span>
                 </div>
 
                 {note.question && (
                   <p className="mb-2 rounded-xl bg-[#F4F9F4] px-3 py-2 text-xs font-semibold text-[#145E2F] sm:text-sm">
-                    ప్రశ్న: {note.question}
+                    {t.notes.questionPrefix} {note.question}
                   </p>
                 )}
 
@@ -257,7 +258,7 @@ export function NotesView({
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#1B7A3E] px-4 py-1.5 text-sm font-bold text-white"
                       >
                         <Check className="h-4 w-4" aria-hidden="true" />
-                        <span>మార్పు సేవ్ చేయి</span>
+                        <span>{t.notes.saveEditBtn}</span>
                       </button>
                       <button
                         type="button"
@@ -265,7 +266,7 @@ export function NotesView({
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#D7E8DA] bg-white px-4 py-1.5 text-sm font-semibold text-[#4B6855]"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
-                        <span>రద్దు</span>
+                        <span>{t.notes.cancelBtn}</span>
                       </button>
                     </div>
                   </div>
@@ -278,14 +279,19 @@ export function NotesView({
                 {!isEditing && (
                   <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[#EDF5EE] pt-4">
                     <SpeakerButton
-                      replayLabel="మళ్లీ వినండి"
+                      languageId={languageId}
+                      replayLabel={t.speaker.replay}
                       isSpeaking={speakingMessageId === speakId}
                       isLoading={loadingMessageId === speakId}
                       onToggle={() =>
-                        onToggleSpeak(speakId, note.voiceText || note.text)
+                        onToggleSpeak(speakId, note.voiceText || note.text, {
+                          languageId: noteLang,
+                        })
                       }
                       onReplay={() =>
-                        onReplaySpeak(speakId, note.voiceText || note.text)
+                        onReplaySpeak(speakId, note.voiceText || note.text, {
+                          languageId: noteLang,
+                        })
                       }
                       onStop={onStopSpeak}
                     />
@@ -296,7 +302,7 @@ export function NotesView({
                       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#CBE2CF] bg-white px-4 py-2 text-sm font-semibold text-[#145E2F] transition hover:bg-[#E8F5EC]"
                     >
                       <Pencil className="h-4 w-4" aria-hidden="true" />
-                      <span>మార్చండి</span>
+                      <span>{t.notes.editBtn}</span>
                     </button>
 
                     <button
@@ -305,7 +311,7 @@ export function NotesView({
                       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-sm font-semibold text-[#991B1B] transition hover:bg-[#FEE2E2]"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      <span>తొలగించు</span>
+                      <span>{t.notes.deleteBtn}</span>
                     </button>
                   </div>
                 )}

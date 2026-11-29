@@ -4,11 +4,14 @@ import {
   BookmarkPlus,
   BookOpen,
   ExternalLink,
+  Languages,
   MessageSquareText,
   PlayCircle,
   RotateCcw,
   Sprout,
 } from 'lucide-react';
+import { getLanguageConfig } from '../services/i18n/languageConfig';
+import { getTranslations } from '../services/i18n/translations';
 import { FallbackTextInput } from './FallbackTextInput';
 import { MicButton } from './MicButton';
 import { RecordingStatus } from './RecordingStatus';
@@ -17,8 +20,9 @@ import { SpokenDraftVerifier } from './SpokenDraftVerifier';
 import { WelcomeScreen } from './WelcomeScreen';
 
 export function VoiceAssistantView({
+  languageId = 'en',
   activeConversation,
-  slangLabel,
+  regionLabel,
   isListening,
   isProcessing,
   interimTranscript,
@@ -47,6 +51,8 @@ export function VoiceAssistantView({
   const verifyAudioId = 'draft-verify';
   const latestCardRef = useRef(null);
 
+  const t = getTranslations(languageId);
+  const langCfg = getLanguageConfig(languageId);
   const turns = activeConversation?.turns || [];
   const latestTurn = turns[turns.length - 1] || null;
 
@@ -59,6 +65,7 @@ export function VoiceAssistantView({
   if (turns.length === 0 && !isProcessing) {
     return (
       <WelcomeScreen
+        languageId={languageId}
         isListening={isListening}
         isProcessing={isProcessing}
         interimTranscript={interimTranscript}
@@ -71,11 +78,14 @@ export function VoiceAssistantView({
         onToggleMic={onToggleMic}
         onRetryMic={onRetryMic}
         onChangeDraft={onChangeDraft}
-        onVerifyDraftAudio={() => onToggleSpeak(verifyAudioId, draftText)}
+        onVerifyDraftAudio={() =>
+          onToggleSpeak(verifyAudioId, draftText, { languageId })
+        }
         onClearDraft={onClearDraft}
         onConfirmSendDraft={onConfirmSendDraft}
       >
         <FallbackTextInput
+          languageId={languageId}
           onSend={onSendText}
           forceOpen={forceFallbackOpen}
           disabled={isProcessing || isListening}
@@ -91,6 +101,10 @@ export function VoiceAssistantView({
         <div className="flex flex-col gap-4 lg:col-span-7">
           {turns.map((turn, index) => {
             const isLatest = index === turns.length - 1;
+            const turnLangId =
+              turn.languageId || activeConversation?.languageId || languageId;
+            const turnLangCfg = getLanguageConfig(turnLangId);
+            const turnT = getTranslations(turnLangId);
 
             return (
               <div
@@ -103,7 +117,7 @@ export function VoiceAssistantView({
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#145E2F]">
                       <MessageSquareText className="h-4 w-4" aria-hidden="true" />
-                      <span>మీరు</span>
+                      <span>{t.assistantView.farmerLabel}</span>
                     </span>
                     {turn.cropLabel && (
                       <span className="rounded-full bg-white px-3 py-0.5 text-xs font-bold text-[#1B7A3E] shadow-xs">
@@ -132,35 +146,39 @@ export function VoiceAssistantView({
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold text-[#13301E] sm:text-lg">
-                            రైతు మిత్ర
+                            {turnT.assistantView.assistantLabel}
                           </h2>
-                          {(turn.slangLabel || slangLabel) && (
-                            <span className="rounded-full bg-[#E8F5EC] px-2.5 py-0.5 text-xs font-bold text-[#145E2F]">
-                              {turn.slangLabel || slangLabel}
-                            </span>
-                          )}
+                          <span className="rounded-full bg-[#E8F5EC] px-2.5 py-0.5 text-xs font-bold text-[#145E2F]">
+                            {turnT.assistantView.languageBadge(
+                              turnLangCfg.nativeName,
+                              turn.slangLabel || regionLabel
+                            )}
+                          </span>
                         </div>
                         {speakingMessageId === turn.id && (
                           <p className="text-xs font-semibold text-[#1B7A3E]">
-                            తెలుగులో వినిపిస్తోంది...
+                            {t.speaker.speakingPrefix(turnLangCfg.nativeName)}
                           </p>
                         )}
                       </div>
                     </div>
 
                     <SpeakerButton
+                      languageId={languageId}
                       prominent={isLatest}
-                      replayLabel="మళ్లీ వినండి"
+                      replayLabel={t.speaker.replay}
                       isSpeaking={speakingMessageId === turn.id}
                       isLoading={loadingMessageId === turn.id}
                       onToggle={() =>
                         onToggleSpeak(turn.id, turn.voiceText || turn.answer, {
+                          languageId: turnLangId,
                           style: turn.speakingStyle,
                           intent: turn.intent,
                         })
                       }
                       onReplay={() =>
                         onReplaySpeak(turn.id, turn.voiceText || turn.answer, {
+                          languageId: turnLangId,
                           style: turn.speakingStyle,
                           intent: turn.intent,
                         })
@@ -173,13 +191,12 @@ export function VoiceAssistantView({
                     {turn.answer}
                   </p>
 
-                  {/* Clickable Suggested Answer Options (shown on latest active turn) */}
                   {isLatest &&
                     Array.isArray(turn.options) &&
                     turn.options.length > 0 && (
                       <div className="mt-4 border-t border-[#EDF5EE] pt-4">
                         <p className="mb-2.5 text-xs font-bold text-[#145E2F] sm:text-sm">
-                          సమాధానం ఎంచుకోండి (లేదా మాట్లాడి / టైప్ చేసి చెప్పండి):
+                          {turnT.assistantView.chooseOptionHint}
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {turn.options.map((option) => (
@@ -197,13 +214,12 @@ export function VoiceAssistantView({
                       </div>
                     )}
 
-                  {/* Official Government / Educational Reference Links */}
                   {isLatest &&
                     Array.isArray(turn.links) &&
                     turn.links.length > 0 && (
                       <div className="mt-5 rounded-2xl border border-[#DCECE0] bg-[#F7FBF8] p-4">
                         <p className="mb-2.5 text-xs font-bold text-[#145E2F] sm:text-sm">
-                          అధికారిక వెబ్సైట్లు మరియు సమాచార లింకులు:
+                          {turnT.assistantView.officialLinksTitle}
                         </p>
                         <div className="flex flex-col gap-2.5">
                           {turn.links.map((link) => (
@@ -269,7 +285,7 @@ export function VoiceAssistantView({
                               className="h-5 w-5 text-[#1B7A3E]"
                               aria-hidden="true"
                             />
-                            <span>నోట్స్లో సేవ్ అయింది</span>
+                            <span>{t.assistantView.savedToNotesBtn}</span>
                           </>
                         ) : (
                           <>
@@ -277,7 +293,7 @@ export function VoiceAssistantView({
                               className="h-5 w-5 text-[#1B7A3E]"
                               aria-hidden="true"
                             />
-                            <span>నోట్స్లో సేవ్ చేయండి</span>
+                            <span>{t.assistantView.saveToNotesBtn}</span>
                           </>
                         )}
                       </button>
@@ -291,6 +307,7 @@ export function VoiceAssistantView({
           {isProcessing && (
             <div className="rounded-3xl border border-[#D7E8DA] bg-white p-5 text-center shadow-xs">
               <RecordingStatus
+                languageId={languageId}
                 isListening={false}
                 isProcessing
                 interimTranscript=""
@@ -303,34 +320,42 @@ export function VoiceAssistantView({
         {/* Dedicated Continuous Voice & Manual-Send Panel */}
         <div className="rounded-3xl border border-[#D7E8DA] bg-white p-5 text-center shadow-sm sm:p-6 lg:sticky lg:top-24 lg:col-span-5">
           <p className="text-sm font-bold text-[#145E2F] sm:text-base">
-            మాట్లాడి లేదా టైప్ చేసి సమాధానం చెప్పండి
+            {t.assistantView.sidePanelTitle}
           </p>
           <p className="mt-1 text-xs text-[#4B6855] sm:text-sm">
-            రికార్డింగ్ మీ నిర్ణయం వరకు కొనసాగుతుంది
+            {t.assistantView.sidePanelSub}
           </p>
 
           <div className="mt-5 flex flex-col items-center gap-4">
             <MicButton
+              languageId={languageId}
               isListening={isListening}
               isProcessing={isProcessing}
               onToggle={onToggleMic}
               size="compact"
             />
 
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#CBE2CF] bg-[#F7FBF8] px-3 py-1 text-xs font-bold text-[#145E2F]">
+              <Languages className="h-3.5 w-3.5 text-[#1B7A3E]" aria-hidden="true" />
+              <span>
+                {t.mic.expectingLangLabel(
+                  langCfg.nativeName,
+                  langCfg.speechRecognitionLang
+                )}
+              </span>
+            </div>
+
             <RecordingStatus
+              languageId={languageId}
               isListening={isListening}
               isProcessing={isProcessing}
               interimTranscript={interimTranscript}
-              error={
-                micError ||
-                (!isSpeechSupported
-                  ? 'మీ బ్రౌజర్లో వాయిస్ సపోర్ట్ అందుబాటులో లేదు. దయచేసి టైప్ చేసి పంపండి.'
-                  : null)
-              }
+              error={micError || (!isSpeechSupported ? t.mic.errors.UNSUPPORTED : null)}
               onRetry={isSpeechSupported && micError ? onRetryMic : undefined}
             />
 
             <SpokenDraftVerifier
+              languageId={languageId}
               draftText={draftText}
               interimTranscript={interimTranscript}
               confidenceWarning={confidenceWarning}
@@ -339,12 +364,15 @@ export function VoiceAssistantView({
               isVerifyingAudio={speakingMessageId === verifyAudioId}
               isLoadingAudio={loadingMessageId === verifyAudioId}
               onChangeDraft={onChangeDraft}
-              onVerifyAudio={() => onToggleSpeak(verifyAudioId, draftText)}
+              onVerifyAudio={() =>
+                onToggleSpeak(verifyAudioId, draftText, { languageId })
+              }
               onClearDraft={onClearDraft}
               onConfirmSend={onConfirmSendDraft}
             />
 
             <FallbackTextInput
+              languageId={languageId}
               onSend={onSendText}
               forceOpen={forceFallbackOpen}
               disabled={isProcessing || isListening}
@@ -356,7 +384,7 @@ export function VoiceAssistantView({
               className="mt-1 inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#D7E8DA] bg-[#F7FBF8] px-4 py-2 text-sm font-semibold text-[#145E2F] transition hover:bg-[#E8F5EC]"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              <span>కొత్త సంభాషణ</span>
+              <span>{t.assistantView.newChatBtn}</span>
             </button>
           </div>
         </div>

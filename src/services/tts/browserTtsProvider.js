@@ -1,38 +1,121 @@
 /**
- * Browser Web Speech Synthesis (`te-IN`) fallback provider.
- * Used only when the neural TTS endpoint is unreachable.
- * Honest note: Browser SpeechSynthesis cannot replicate human-like neural emotion.
+ * Language-Strict Browser Web Speech Synthesis Fallback Provider.
+ *
+ * CRITICAL HONESTY & ACCURACY RULES:
+ * - Only matches voices belonging to the user's selected language (`en`, `te`, `ta`, `kn`, `ml`).
+ * - NEVER silently falls back to an English voice when the user selected Telugu, Tamil, Kannada, or Malayalam.
+ * - Reports explicit localized notices when neural TTS is unavailable or no matching browser voice exists.
  */
 
-export const BROWSER_TTS_MESSAGES = {
-  UNSUPPORTED:
-    'ఈ బ్రౌజర్‌లో వాయిస్ సదుపాయం లేదు. దయచేసి పై సలహాను చదవండి.',
-  NO_TELUGU_VOICE:
-    'మీ బ్రౌజర్‌లో తెలుగు వాయిస్ అందుబాటులో లేదు. దయచేసి సలహాను చదవండి (తెలుగు వాయిస్ కోసం Microsoft Edge లేదా Android Chrome వాడండి).',
-  FALLBACK_NOTICE:
-    'సహజ తెలుగు వాయిస్ సర్వర్ అందుబాటులో లేకపోవడంతో బ్రౌజర్ సాధారణ వాయిస్ వాడుతున్నాము.',
-  AUTOPLAY_BLOCKED:
-    'ఆటోమేటిక్ వాయిస్‌ను బ్రౌజర్ నిలిపింది. వినడానికి “వినండి” బటన్ నొక్కండి.',
-  PLAYBACK_FAILED:
-    'తెలుగు వాయిస్ ప్లే చేయలేకపోయాము. దయచేసి పై సలహాను చదవండి.',
-};
+import { getLanguageConfig, normalizeLanguageId } from '../i18n/languageConfig.js';
+import { getTranslations } from '../i18n/translations.js';
+import { getVoiceProfile } from './voiceRegistry.js';
+
+export function getBrowserTtsMessages(languageId = 'en') {
+  const cfg = getLanguageConfig(languageId);
+  const t = getTranslations(cfg.id);
+  return {
+    UNSUPPORTED: t.tts.UNSUPPORTED,
+    NO_REGIONAL_VOICE: t.tts.NO_REGIONAL_VOICE(cfg.nativeName),
+    FALLBACK_NOTICE: t.tts.FALLBACK_NOTICE(cfg.nativeName),
+    AUTOPLAY_BLOCKED: t.tts.AUTOPLAY_BLOCKED,
+    PLAYBACK_FAILED: t.tts.PLAYBACK_FAILED,
+  };
+}
+
+// Legacy Telugu export preserved cleanly
+export const BROWSER_TTS_MESSAGES = getBrowserTtsMessages('te');
+
+const FEMALE_VOICE_HINTS =
+  /\b(female|woman|neerja|shruti|pallavi|sapna|sobhana|heera|kalpana|veena|lekha|priya|aditi|raveena)\b/i;
+const MALE_VOICE_HINTS =
+  /\b(male|man|gagan|midhun|prabhat|mohan|valluvar|ravi|hemant|rishab|samarth)\b/i;
+
+function matchesExpectedGenderOrNeutral(voice, preferredGender) {
+  const voiceGender = typeof voice.gender === 'string' ? voice.gender.toLowerCase() : '';
+  const name = voice.name || '';
+  const targetGender = (preferredGender || '').toLowerCase();
+
+  if (targetGender === 'male') {
+    if (voiceGender === 'female') return false;
+    if (FEMALE_VOICE_HINTS.test(name) && !MALE_VOICE_HINTS.test(name)) {
+      return false;
+    }
+    return true;
+  }
+
+  if (targetGender === 'female') {
+    if (voiceGender === 'male') return false;
+    if (MALE_VOICE_HINTS.test(name) && !FEMALE_VOICE_HINTS.test(name)) {
+      return false;
+    }
+    return true;
+  }
+
+  return true;
+}
+
+export function selectBestVoiceForLanguage(voices, languageId = 'en') {
+  if (!voices || voices.length === 0) return null;
+  const lang = normalizeLanguageId(languageId);
+  const profile = getVoiceProfile(lang);
+  const browserCfg = profile.providers.browser;
+  const prefix = browserCfg.localePrefix;
+  const targetLocale = profile.locale.toLowerCase();
+  const preferredGender = browserCfg.preferredGender || 'Female';
+  const nameHints = browserCfg.preferredNameHints || [];
+
+  // 1. Strict language match — never fall back to another language (e.g. English)
+  const matchingVoices = voices.filter((v) =>
+    (v.lang || '').toLowerCase().startsWith(prefix)
+  );
+  if (matchingVoices.length === 0) {
+    return null;
+  }
+
+  // 2. Reject voices whose gender is known to oppose the configured primary gender
+  const genderCompatible = matchingVoices.filter((v) =>
+    matchesExpectedGenderOrNeutral(v, preferredGender)
+  );
+  if (genderCompatible.length === 0) {
+    return null;
+  }
+
+  // 3. Prefer exact `*-IN` locale inside the compatible pool
+  const exactLocale = genderCompatible.filter(
+    (v) => (v.lang || '').toLowerCase() === targetLocale
+  );
+  const pool = exactLocale.length > 0 ? exactLocale : genderCompatible;
+
+  // 4. Prioritize exact primary-name hints (`neerja`, `shruti`, `pallavi`, `gagan`, `midhun`)
+  const exactPrimaryMatch = pool.find((v) =>
+    nameHints.some((hint) => (v.name || '').toLowerCase().includes(hint))
+  );
+  if (exactPrimaryMatch) {
+    return exactPrimaryMatch;
+  }
+
+  // 5. Next prefer natural/online/google voices of matching gender or neutral system voices
+  const preferredGenderPattern =
+    preferredGender === 'Male' ? MALE_VOICE_HINTS : FEMALE_VOICE_HINTS;
+  const genderMatched = pool.find(
+    (v) =>
+      (typeof v.gender === 'string' &&
+        v.gender.toLowerCase() === preferredGender.toLowerCase()) ||
+      preferredGenderPattern.test(v.name || '')
+  );
+  if (genderMatched) {
+    return genderMatched;
+  }
+
+  const qualityNeutral = pool.find((v) =>
+    /(natural|google|online)/i.test(v.name || '')
+  );
+  return qualityNeutral || pool[0];
+}
 
 export function selectBestTeluguVoice(voices) {
-  if (!voices || voices.length === 0) return null;
-  const teluguVoices = voices.filter((v) =>
-    (v.lang || '').toLowerCase().startsWith('te')
-  );
-  if (teluguVoices.length === 0) return null;
-
-  const exactTeIn = teluguVoices.filter(
-    (v) => (v.lang || '').toLowerCase() === 'te-in'
-  );
-  const pool = exactTeIn.length > 0 ? exactTeIn : teluguVoices;
-
-  const preferred = pool.find((v) =>
-    /(natural|google|online|shruti|mohan)/i.test(v.name || '')
-  );
-  return preferred || pool[0];
+  return selectBestVoiceForLanguage(voices, 'te');
 }
 
 export function createBrowserTtsProvider() {
@@ -70,22 +153,27 @@ export function createBrowserTtsProvider() {
     }
   };
 
-  const speakSegment = (segment, { onStart, onEnd, onError }) => {
+  const speakSegment = (segment, { languageId = 'en', onStart, onEnd, onError }) => {
+    const lang = normalizeLanguageId(languageId);
+    const msgs = getBrowserTtsMessages(lang);
+    const profile = getVoiceProfile(lang);
+
     if (!isSupported) {
-      onError?.(BROWSER_TTS_MESSAGES.UNSUPPORTED);
+      onError?.(msgs.UNSUPPORTED);
       return;
     }
 
     const voices = refreshVoices();
-    const chosenVoice = selectBestTeluguVoice(voices);
+    const chosenVoice = selectBestVoiceForLanguage(voices, lang);
 
+    // Strictly refuse to silently speak English when a regional language was requested
     if (voices.length > 0 && !chosenVoice) {
-      onError?.(BROWSER_TTS_MESSAGES.NO_TELUGU_VOICE);
+      onError?.(msgs.NO_REGIONAL_VOICE);
       return;
     }
 
     const utterance = new window.SpeechSynthesisUtterance(segment.text);
-    utterance.lang = chosenVoice?.lang || 'te-IN';
+    utterance.lang = chosenVoice?.lang || profile.locale;
     utterance.rate = segment.browserRate || 0.94;
     utterance.pitch = segment.browserPitch || 1.0;
 
@@ -108,14 +196,14 @@ export function createBrowserTtsProvider() {
         return;
       }
       if (event?.error === 'not-allowed') {
-        onError?.(BROWSER_TTS_MESSAGES.AUTOPLAY_BLOCKED);
+        onError?.(msgs.AUTOPLAY_BLOCKED);
       } else if (
         event?.error === 'language-unavailable' ||
         event?.error === 'voice-unavailable'
       ) {
-        onError?.(BROWSER_TTS_MESSAGES.NO_TELUGU_VOICE);
+        onError?.(msgs.NO_REGIONAL_VOICE);
       } else {
-        onError?.(BROWSER_TTS_MESSAGES.PLAYBACK_FAILED);
+        onError?.(msgs.PLAYBACK_FAILED);
       }
     };
 

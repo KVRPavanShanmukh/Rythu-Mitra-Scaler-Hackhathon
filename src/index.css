@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Noto Sans Telugu", "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", "Noto Sans Telugu", "Noto Sans Tamil", "Noto Sans Kannada", "Noto Sans Malayalam", system-ui, -apple-system, sans-serif;
   --color-agri-bg: #f4f9f4;
   --color-agri-surface: #ffffff;
   --color-agri-primary: #1b7a3e;

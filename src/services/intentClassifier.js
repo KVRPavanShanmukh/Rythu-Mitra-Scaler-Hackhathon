@@ -1,10 +1,12 @@
 /**
- * Agricultural Intent Classification for Rythu Mitra.
- * Classifies farmer queries into:
- * - CROP_LOSS_COMPENSATION
- * - GOVERNMENT_SCHEMES
- * - CROP_DISEASE
- * - GENERAL_AGRICULTURE
+ * Multilingual Agricultural Intent Classification for Rythu Mitra.
+ * Supports English (`en`), Telugu (`te`), Tamil (`ta`), Kannada (`kn`), and Malayalam (`ml`)
+ * through one unified classifier and priority rule:
+ * 1. CROP_LOSS_COMPENSATION (rain/flood/cyclone/drought/compensation/insurance)
+ * 2. GOVERNMENT_SCHEMES (subsidy/welfare schemes/eligibility/documents)
+ * 3. CROP_DISEASE (leaf spots/yellowing/wilting/pests/stunted growth)
+ * 4. Active multi-turn compensation continuation
+ * 5. GENERAL_AGRICULTURE
  */
 
 export const INTENTS = {
@@ -15,6 +17,23 @@ export const INTENTS = {
 };
 
 const LOSS_DISASTER_KEYWORDS = [
+  // English
+  'crop loss',
+  'compensation',
+  'flood',
+  'flooded',
+  'submerged',
+  'cyclone',
+  'drought',
+  'heavy rain',
+  'rain damaged',
+  'completely damaged',
+  'crop damage',
+  'insurance',
+  'relief',
+  'input subsidy',
+  'crop insurance',
+  // Telugu
   'నష్టపరిహారం',
   'పరిహారం',
   'పంట నష్టం',
@@ -44,17 +63,64 @@ const LOSS_DISASTER_KEYWORDS = [
   'ఆర్థిక నష్టం',
   'ప్రభుత్వం ఏమైనా సహాయం',
   'సహాయం చేస్తుందా',
-  'crop loss',
-  'compensation',
-  'flood',
-  'cyclone',
-  'drought',
-  'heavy rain',
-  'insurance',
-  'relief',
+  // Tamil
+  'கனமழை',
+  'கனமழையால்',
+  'சேதமடைந்து',
+  'சேதம்',
+  'பயிர் சேதம்',
+  'பயிர் இழப்பு',
+  'இழப்பீடு',
+  'நிவாரணம்',
+  'வெள்ளம்',
+  'நீரில் மூழ்கி',
+  'புயல்',
+  'வறட்சி',
+  'பயிர் காப்பீடு',
+  'காப்பீடு',
+  'அரசு உதவி',
+  // Kannada
+  'ಭಾರಿ ಮಳೆ',
+  'ಮಳೆಯಿಂದ',
+  'ಹಾನಿಯಾಗಿದೆ',
+  'ಬೆಳೆ ಹಾನಿ',
+  'ಬೆಳೆ ನಷ್ಟ',
+  'ಪರಿಹಾರ',
+  'ಬೆಳೆ ಪರಿಹಾರ',
+  'ನೆರೆ',
+  'ಪ್ರವಾಹ',
+  'ಬರಗಾಲ',
+  'ಚಂಡಮಾರುತ',
+  'ಬೆಳೆ ವಿಮೆ',
+  'ವಿಮೆ',
+  // Malayalam
+  'കനത്ത മഴ',
+  'മഴ കാരണം',
+  'നശിച്ചുപോയി',
+  'നശിച്ചു',
+  'വിളനാശം',
+  'നഷ്ടപരിഹാരം',
+  'വെള്ളപ്പൊക്കം',
+  'വെള്ളം കയറി',
+  'വരൾച്ച',
+  'ചുഴലിക്കാറ്റ്',
+  'വിള ഇൻഷുറൻസ്',
+  'ഇൻഷുറൻസ്',
+  'ദുരിതാശ്വാസം',
 ];
 
 const SCHEME_KEYWORDS = [
+  // English
+  'subsidy',
+  'subsidies',
+  'scheme',
+  'schemes',
+  'welfare',
+  'eligibility',
+  'documents',
+  'pm kisan',
+  'apply for scheme',
+  // Telugu
   'ప్రభుత్వ సబ్సిడీ',
   'సబ్సిడీలు',
   'సబ్సిడీ',
@@ -63,7 +129,6 @@ const SCHEME_KEYWORDS = [
   'అన్నదాత సుఖీభవ',
   'రైతు భరోసా',
   'పీఎం కిసాన్',
-  'pm kisan',
   'అర్హత',
   'పత్రాలు',
   'డాక్యుమెంట్లు',
@@ -74,15 +139,61 @@ const SCHEME_KEYWORDS = [
   'విత్తన సబ్సిడీ',
   'ప్రభుత్వ సహాయం',
   'ప్రభుత్వ పథకం',
-  'subsidy',
-  'subsidies',
-  'scheme',
-  'schemes',
-  'eligibility',
-  'documents',
+  // Tamil
+  'திட்டம்',
+  'திட்டங்கள்',
+  'மானியம்',
+  'விதை மானியம்',
+  'தகுதி',
+  'ஆவணங்கள்',
+  'விண்ணப்பம்',
+  'அரசு திட்டம்',
+  // Kannada
+  'ಯೋಜನೆ',
+  'ಯೋಜನೆಗಳು',
+  'ಸಬ್ಸಿಡಿ',
+  'ರೈತ ಸಿರಿ',
+  'ಅರ್ಹತೆ',
+  'ದಾಖಲೆಗಳು',
+  'ಅರ್ಜಿ',
+  'ಬೀಜ ಸಬ್ಸಿಡಿ',
+  'ಸರ್ಕಾರಿ ಯೋಜನೆ',
+  // Malayalam
+  'പദ്ധതി',
+  'പദ്ധതികൾ',
+  'സബ്സിഡി',
+  'ആനുകൂല്യം',
+  'അർഹത',
+  'രേഖകൾ',
+  'അപേക്ഷ',
+  'സർക്കാർ പദ്ധതി',
+  'കർഷക ക്ഷേമ',
 ];
 
 const DISEASE_PEST_KEYWORDS = [
+  // English
+  'yellow',
+  'yellowing',
+  'spots',
+  'spot',
+  'wilting',
+  'wilt',
+  'drying',
+  'dry',
+  'pest',
+  'pests',
+  'insects',
+  'worms',
+  'disease',
+  'blight',
+  'curl',
+  'curling',
+  'thrips',
+  'mites',
+  'poor growth',
+  'stunted',
+  'leaves',
+  // Telugu
   'మచ్చలు',
   'మచ్చ',
   'పసుపు',
@@ -115,20 +226,55 @@ const DISEASE_PEST_KEYWORDS = [
   'రసం పీల్చే',
   'కత్తెర',
   'గులాబీ',
-  'yellow',
-  'spots',
-  'spot',
-  'wilting',
-  'wilt',
-  'drying',
-  'pest',
-  'insects',
-  'worms',
-  'disease',
-  'poor growth',
+  // Tamil
+  'மஞ்சள்',
+  'புள்ளி',
+  'புள்ளிகள்',
+  'வாடுகிறது',
+  'வாடி',
+  'காய்ந்து',
+  'பூச்சி',
+  'பூச்சிகள்',
+  'புழு',
+  'நோய்',
+  'இலை சுருட்டல்',
+  'சுருட்டல்',
+  'வளர்ச்சி இல்லை',
+  'அழுகல்',
+  // Kannada
+  'ಹಳದಿ',
+  'ಚುಕ್ಕೆ',
+  'ಚುಕ್ಕೆಗಳು',
+  'ಬಾಡುತ್ತಿದೆ',
+  'ಒಣಗುತ್ತಿದೆ',
+  'ಕೀಟ',
+  'ಹುಳ',
+  'ರೋಗ',
+  'ಎಲೆ ಮುದುಡುವಿಕೆ',
+  'ಬೆಳವಣಿಗೆ ಕಡಿಮೆ',
+  'ಕೊಳೆ ರೋಗ',
+  // Malayalam
+  'മഞ്ഞനിറം',
+  'മഞ്ഞ',
+  'പുള്ളി',
+  'പുള്ളികൾ',
+  'വാടുന്നു',
+  'ഉണങ്ങുന്നു',
+  'കീടം',
+  'കീടബാധ',
+  'പുഴു',
+  'രോഗം',
+  'ഇല ചുരുളൽ',
+  'വളർച്ച കുറവ്',
+  'അഴുകൽ',
 ];
 
 const GENERAL_AGRI_KEYWORDS = [
+  'seeds',
+  'sowing',
+  'cultivation',
+  'irrigation',
+  'fertilizer',
   'విత్తనాలు',
   'విత్తనం',
   'సాగు',
@@ -142,16 +288,38 @@ const GENERAL_AGRI_KEYWORDS = [
   'తడి',
   'కోత',
   'దిగుబడి',
-  'పంట కాలం',
-  'irrigation',
-  'fertilizer',
-  'seeds',
-  'sowing',
-  'cultivation',
+  'விதை',
+  'உரம்',
+  'பாசனம்',
+  'சாகுபடி',
+  'ಬೀಜ',
+  'ಗೊಬ್ಬರ',
+  'ನೀರಾವರಿ',
+  'ಕೃಷಿ',
+  'വിത്ത്',
+  'വളം',
+  'ജലസേചനം',
+  'കൃഷി',
 ];
 
-// Signals that look like a short reply or option click in an ongoing dialog
 const COMPENSATION_CONTINUATION_SIGNALS = [
+  // English
+  'acre',
+  'acres',
+  'village',
+  'mandal',
+  'taluk',
+  'block',
+  'district',
+  'area',
+  'yesterday',
+  'today',
+  'last week',
+  'more information',
+  'official websites',
+  'no, thank you',
+  'save conversation to notes',
+  // Telugu
   'మండలం',
   'గ్రామం',
   'ఊరు',
@@ -167,40 +335,71 @@ const COMPENSATION_CONTINUATION_SIGNALS = [
   'పాక్షికంగా',
   'కొంత భాగం',
   'మునిగిపోయింది',
-  'సగం',
-  'కొంత',
   'నిన్న',
   'మొన్న',
   'ఈరోజు',
   'ఈ రోజు',
   'వారం',
   'రోజుల్లో',
-  'రోజుల',
   'నెల',
-  'రాత్రి',
-  'గుర్తులేదు',
   'అవును',
   'లేదు',
   'తెలియదు',
   'ఇతర ప్రాంతం',
   'ఇతర పంట',
-  'విజయవాడ',
-  'గుంటూరు',
-  'అమరావతి',
-  'గన్నవరం',
-  'కృష్ణా',
-  'గోదావరి',
-  'రాయలసీమ',
-  'అనంతపురం',
-  'కర్నూలు',
-  'కడప',
-  'తిరుపతి',
-  'విశాఖ',
   'మరింత సమాచారం',
   'ప్రభుత్వ వెబ్సైట్లు',
   'ధన్యవాదాలు',
   'నోట్స్లో సేవ్',
   'అవసరం లేదు',
+  // Tamil
+  'ஏக்கர்',
+  'கிராமம்',
+  'வட்டம்',
+  'மாவட்டம்',
+  'பகுதி',
+  'முழுமையாக',
+  'பகுதியளவு',
+  'நேற்று',
+  'இன்று',
+  'கடந்த வாரம்',
+  'ஆம்',
+  'இல்லை',
+  'தெரியாது',
+  'நன்றி',
+  'சேமி',
+  // Kannada
+  'ಎಕರೆ',
+  'ಗ್ರಾಮ',
+  'ತಾಲ್ಲೂಕು',
+  'ಜಿಲ್ಲೆ',
+  'ಪ್ರದೇಶ',
+  'ಸಂಪೂರ್ಣ',
+  'ಭಾಗಶಃ',
+  'ನಿನ್ನೆ',
+  'ಇಂದು',
+  'ಕಳೆದ ವಾರ',
+  'ಹೌದು',
+  'ಇಲ್ಲ',
+  'ಗೊತ್ತಿಲ್ಲ',
+  'ಧನ್ಯವಾದ',
+  'ಉಳಿಸಿ',
+  // Malayalam
+  'ഏക്കർ',
+  'ഗ്രാമം',
+  'താലൂക്ക്',
+  'ജില്ല',
+  'പ്രദേശം',
+  'പൂർണ്ണമായി',
+  'ഭാഗികമായി',
+  'ഇന്നലെ',
+  'ഇന്ന്',
+  'കഴിഞ്ഞ ആഴ്ച',
+  'അതെ',
+  'ഇല്ല',
+  'അറിയില്ല',
+  'നന്ദി',
+  'സേവ്',
 ];
 
 function collectMatches(text, keywords) {
@@ -213,14 +412,6 @@ function collectMatches(text, keywords) {
   return hits;
 }
 
-/**
- * Determines primary intent and optional secondary intents using priority rules:
- * 1. Crop damage due to rain/flood/cyclone/drought or compensation -> CROP_LOSS_COMPENSATION
- * 2. Welfare schemes/subsidies/eligibility/documents -> GOVERNMENT_SCHEMES
- * 3. Disease/pest/leaf symptoms -> CROP_DISEASE
- * 4. Active compensation multi-turn continuation (location, acres, extent, date) -> CROP_LOSS_COMPENSATION
- * 5. Otherwise -> GENERAL_AGRICULTURE
- */
 export function classifyAgriculturalIntent(
   normalizedMessage,
   conversationHistory = []
@@ -243,7 +434,6 @@ export function classifyAgriculturalIntent(
   const hasScheme = schemeHits.length > 0;
   const hasDisease = diseaseHits.length > 0;
 
-  // Priority Rule: crop loss / disaster / compensation supersedes disease diagnosis
   if (hasLoss) {
     const secondary = [];
     if (hasDisease) secondary.push(INTENTS.CROP_DISEASE);
@@ -257,78 +447,13 @@ export function classifyAgriculturalIntent(
   }
 
   if (hasScheme) {
-    const secondary = hasDisease ? [INTENTS.CROP_DISEASE] : [];
+    const secondary = [];
+    if (hasDisease) secondary.push(INTENTS.CROP_DISEASE);
+
     return {
       primaryIntent: INTENTS.GOVERNMENT_SCHEMES,
       secondaryIntents: secondary,
       matchedSignals: schemeHits,
-    };
-  }
-
-  // Check if user is answering a follow-up inside an ongoing CROP_LOSS_COMPENSATION or GOVERNMENT_SCHEMES session
-  const lastTurn = conversationHistory[conversationHistory.length - 1];
-  const wasInCompensationFlow =
-    lastTurn?.intent === INTENTS.CROP_LOSS_COMPENSATION;
-  const wasInSchemesFlow = lastTurn?.intent === INTENTS.GOVERNMENT_SCHEMES;
-
-  // Also check if user clicked a completion/follow-up chip from any flow
-  const isCompletionOption =
-    text.includes('మరింత సమాచారం') ||
-    text.includes('ప్రభుత్వ వెబ్సైట్లు') ||
-    text.includes('ధన్యవాదాలు') ||
-    text.includes('నోట్స్లో సేవ్') ||
-    text.includes('అవసరం లేదు');
-
-  if (isCompletionOption && lastTurn?.intent) {
-    return {
-      primaryIntent: lastTurn.intent,
-      secondaryIntents: [],
-      matchedSignals: ['completion-option'],
-    };
-  }
-
-  if (wasInCompensationFlow && !hasDisease) {
-    const hasContinuationSignal =
-      COMPENSATION_CONTINUATION_SIGNALS.some((kw) => text.includes(kw)) ||
-      /\d/.test(text);
-
-    if (hasContinuationSignal || text.split(/\s+/).length <= 10) {
-      return {
-        primaryIntent: INTENTS.CROP_LOSS_COMPENSATION,
-        secondaryIntents: [],
-        matchedSignals: ['compensation-followup'],
-      };
-    }
-  }
-
-  if (wasInSchemesFlow && !hasDisease) {
-    return {
-      primaryIntent: INTENTS.GOVERNMENT_SCHEMES,
-      secondaryIntents: [],
-      matchedSignals: ['schemes-followup'],
-    };
-  }
-
-  const wasInDiseaseFlow = lastTurn?.intent === INTENTS.CROP_DISEASE;
-  const DISEASE_FOLLOWUP_SIGNALS = [
-    'కింది ఆకులపై',
-    'పై చిగుర్ల',
-    'మొత్తం మొక్కపై',
-    'నేల తడిగా',
-    'నేల ఎండిపోయి',
-    'తెలియదు',
-    'అవును',
-    'లేదు',
-  ];
-
-  if (
-    wasInDiseaseFlow &&
-    (hasDisease || DISEASE_FOLLOWUP_SIGNALS.some((kw) => text.includes(kw)))
-  ) {
-    return {
-      primaryIntent: INTENTS.CROP_DISEASE,
-      secondaryIntents: [],
-      matchedSignals: diseaseHits.length > 0 ? diseaseHits : ['disease-followup'],
     };
   }
 
@@ -337,6 +462,46 @@ export function classifyAgriculturalIntent(
       primaryIntent: INTENTS.CROP_DISEASE,
       secondaryIntents: [],
       matchedSignals: diseaseHits,
+    };
+  }
+
+  const hasOngoingCompensation = conversationHistory.some(
+    (turn) => turn.intent === INTENTS.CROP_LOSS_COMPENSATION
+  );
+  const hasOngoingSchemes = conversationHistory.some(
+    (turn) => turn.intent === INTENTS.GOVERNMENT_SCHEMES
+  );
+  const hasOngoingDisease = conversationHistory.some(
+    (turn) => turn.intent === INTENTS.CROP_DISEASE
+  );
+
+  const continuationHits = collectMatches(text, COMPENSATION_CONTINUATION_SIGNALS);
+
+  if (
+    hasOngoingCompensation &&
+    (continuationHits.length > 0 || text.length <= 60)
+  ) {
+    return {
+      primaryIntent: INTENTS.CROP_LOSS_COMPENSATION,
+      secondaryIntents: [],
+      matchedSignals:
+        continuationHits.length > 0 ? continuationHits : ['conversation-continuation'],
+    };
+  }
+
+  if (hasOngoingSchemes && text.length <= 60) {
+    return {
+      primaryIntent: INTENTS.GOVERNMENT_SCHEMES,
+      secondaryIntents: [],
+      matchedSignals: ['scheme-continuation'],
+    };
+  }
+
+  if (hasOngoingDisease && text.length <= 60) {
+    return {
+      primaryIntent: INTENTS.CROP_DISEASE,
+      secondaryIntents: [],
+      matchedSignals: ['disease-continuation'],
     };
   }
 

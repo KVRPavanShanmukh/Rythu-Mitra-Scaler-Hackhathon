@@ -1,10 +1,9 @@
 /**
- * Expressive Speaking Styles for Rythu Mitra Telugu Voice Assistant.
+ * Language-Independent Expressive Speaking Styles for Rythu Mitra.
  *
- * Note on provider capabilities:
- * Microsoft `te-IN-ShrutiNeural` supports SSML `<prosody>` controls (`rate`, `pitch`, `volume`)
- * for expressive pacing and intonation, though it does not provide `<mstts:express-as>`
- * emotion style tags for Telugu. Each style maps to verified prosody & pause parameters.
+ * Maps high-level speaking styles (`EMPATHETIC`, `FRIENDLY`, `CURIOUS`, `REASSURING`,
+ * `CAUTIOUS`, `ENCOURAGING`) to verified SSML `<prosody>` parameters (`rate`, `pitch`,
+ * inter-sentence pauses) across English, Telugu, Tamil, Kannada, and Malayalam.
  */
 
 export const SPEECH_STYLES = {
@@ -18,7 +17,6 @@ export const SPEECH_STYLES = {
 
 export const STYLE_PROSODY_PROFILES = {
   [SPEECH_STYLES.EMPATHETIC]: {
-    label: 'సానుభూతి స్వరం',
     neuralRate: 0.88,
     neuralPitchHz: -6,
     browserRate: 0.88,
@@ -26,7 +24,6 @@ export const STYLE_PROSODY_PROFILES = {
     defaultPauseMs: 360,
   },
   [SPEECH_STYLES.FRIENDLY]: {
-    label: 'స్నేహపూర్వక స్వరం',
     neuralRate: 0.96,
     neuralPitchHz: 4,
     browserRate: 0.96,
@@ -34,7 +31,6 @@ export const STYLE_PROSODY_PROFILES = {
     defaultPauseMs: 240,
   },
   [SPEECH_STYLES.CURIOUS]: {
-    label: 'ఆసక్తికర ప్రశ్న స్వరం',
     neuralRate: 0.94,
     neuralPitchHz: 6,
     browserRate: 0.95,
@@ -42,7 +38,6 @@ export const STYLE_PROSODY_PROFILES = {
     defaultPauseMs: 280,
   },
   [SPEECH_STYLES.REASSURING]: {
-    label: 'ధైర్యం ఇచ్చే స్వరం',
     neuralRate: 0.91,
     neuralPitchHz: -2,
     browserRate: 0.91,
@@ -50,7 +45,6 @@ export const STYLE_PROSODY_PROFILES = {
     defaultPauseMs: 300,
   },
   [SPEECH_STYLES.CAUTIOUS]: {
-    label: 'జాగ్రత్త సూచన స్వరం',
     neuralRate: 0.89,
     neuralPitchHz: -4,
     browserRate: 0.89,
@@ -58,7 +52,6 @@ export const STYLE_PROSODY_PROFILES = {
     defaultPauseMs: 340,
   },
   [SPEECH_STYLES.ENCOURAGING]: {
-    label: 'ప్రోత్సాహకర స్వరం',
     neuralRate: 0.97,
     neuralPitchHz: 5,
     browserRate: 0.97,
@@ -71,9 +64,20 @@ export function getStyleProfile(style) {
   return STYLE_PROSODY_PROFILES[style] || STYLE_PROSODY_PROFILES[SPEECH_STYLES.FRIENDLY];
 }
 
+const EMPATHY_CUES =
+  /(అయ్యో|బాధగా|ఇబ్బందిగా|sorry|sad|hard|tough|difficult|வருத்தமாக|கஷ்டம்|அய்யோ|ದುಃಖ|ಕಷ್ಟ|ಅಯ್ಯೋ|വിഷമം|സങ്കടം|അയ്യോ)/i;
+const CAUTION_CUES =
+  /(గమనిక|అధికారి|నిర్ధారణ|జాగ్రత్త|caution|careful|officer|exact dose|கவனம்|அதிகாரி|எச்சரிக்கை|ಎಚ್ಚರ|ಅಧಿಕಾರಿ|ಜಾಗರೂಕತೆ|ശ്രദ്ധിക്കുക|ഉദ്യോഗസ്ഥൻ|ജാഗ്രത)/i;
+const REASSURANCE_CUES =
+  /(రైతు సేవా కేంద్ర|తెరపై|screen|portal|rsk|krishi|உழவர்|திரையில்|ರೈತ ಸಂಪರ್ಕ|ಪರದೆ|കൃഷിഭവൻ|സ്ക്രീനിൽ)/i;
+const COMPLETION_CUES =
+  /(విజయవంతంగా సేవ్|ధన్యవాదాలు|saved|thank you|சேமிக்கப்பட்டது|நன்றி|ಉಳಿಸಲಾಗಿದೆ|ಧನ್ಯವಾದ|സേവ് ചെയ്തു|നന്ദಿ)/i;
+const EMPATHETIC_OPENING_CUES =
+  /^(అయ్యో|బాధగా|అలానా|oh no|i am sorry|that sounds hard|வருத்தமாக|அய்யோ|ತುಂಬಾ ಕಷ್ಟ|ಅಯ್ಯೋ|വളരെ വിഷമം|അയ്യോ)/i;
+
 /**
- * Classifies the primary speaking style for an assistant turn based on
- * conversation intent, completion status, and message content.
+ * Classifies the primary speaking style across all 5 languages based on
+ * conversation intent, completion status, and spoken phrasing.
  */
 export function classifySpeechStyle({
   intent = 'GENERAL_AGRICULTURE',
@@ -83,23 +87,23 @@ export function classifySpeechStyle({
 } = {}) {
   const text = (voiceText || '').trim();
 
-  if (isConversationComplete || /విజయవంతంగా సేవ్|ధన్యవాదాలు/.test(text)) {
+  if (isConversationComplete || COMPLETION_CUES.test(text)) {
     return SPEECH_STYLES.ENCOURAGING;
   }
 
-  if (/అయ్యో|బాధగా|ఇబ్బందిగా/.test(text)) {
+  if (EMPATHY_CUES.test(text)) {
     return SPEECH_STYLES.EMPATHETIC;
   }
 
   if (intent === 'CROP_DISEASE') {
-    if (/గమనిక|అధికారి|నిర్ధారణ|జాగ్రత్త/.test(text)) {
+    if (CAUTION_CUES.test(text)) {
       return SPEECH_STYLES.CAUTIOUS;
     }
     return text.includes('?') ? SPEECH_STYLES.CURIOUS : SPEECH_STYLES.CAUTIOUS;
   }
 
   if (intent === 'CROP_LOSS_COMPENSATION' || intent === 'GOVERNMENT_SCHEMES') {
-    if (isFinalGuidance || /రైతు సేవా కేంద్ర|తెరపై/.test(text)) {
+    if (isFinalGuidance || REASSURANCE_CUES.test(text)) {
       return SPEECH_STYLES.REASSURING;
     }
     if (text.includes('?')) {
@@ -116,12 +120,12 @@ export function classifySpeechStyle({
 }
 
 /**
- * Derives sentence-level prosody (handling empathetic openings vs rising questions)
- * while keeping rhythm comfortable and avoiding jarring random pitch jumps.
+ * Derives sentence-level prosody (empathetic openings vs rising questions)
+ * while maintaining natural conversational rhythm.
  */
 export function resolveSegmentProsody(baseStyle, sentenceText, isLastSegment) {
   const isQuestion = /\?\s*$/.test(sentenceText);
-  const isEmpatheticAck = /^(అయ్యో|బాధగా|అలానా)/.test(sentenceText);
+  const isEmpatheticAck = EMPATHETIC_OPENING_CUES.test(sentenceText.trim());
 
   let effectiveStyle = baseStyle;
   if (isEmpatheticAck) {

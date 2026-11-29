@@ -1,29 +1,21 @@
 import { History, Mic, NotebookPen } from 'lucide-react';
-
-const NAV_ITEMS = [
-  {
-    id: 'speak',
-    label: 'మాట్లాడండి',
-    icon: Mic,
-  },
-  {
-    id: 'history',
-    label: 'పాత చరిత్ర',
-    icon: History,
-  },
-  {
-    id: 'notes',
-    label: 'నా నోట్స్',
-    icon: NotebookPen,
-  },
-];
+import { getTranslations } from '../services/i18n/translations';
 
 export function ModeNavigation({
+  languageId = 'en',
   activeTab,
   onSelectTab,
   historyCount,
   notesCount,
 }) {
+  const t = getTranslations(languageId);
+
+  const navItems = [
+    { id: 'speak', label: t.tabs.speak, icon: Mic },
+    { id: 'history', label: t.tabs.history, icon: History },
+    { id: 'notes', label: t.tabs.notes, icon: NotebookPen },
+  ];
+
   const getCount = (id) => {
     if (id === 'history') return historyCount;
     if (id === 'notes') return notesCount;
@@ -31,12 +23,9 @@ export function ModeNavigation({
   };
 
   return (
-    <nav
-      aria-label="ప్రధాన విభాగాలు"
-      className="border-b border-[#D7E8DA] bg-[#EEF7F0]"
-    >
+    <nav aria-label={t.navAria} className="border-b border-[#D7E8DA] bg-[#EEF7F0]">
       <div className="mx-auto grid max-w-4xl grid-cols-3 gap-2 px-3 py-2.5 sm:gap-3 sm:px-6">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           const count = getCount(item.id);

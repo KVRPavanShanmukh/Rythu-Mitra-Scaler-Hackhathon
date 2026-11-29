@@ -9,14 +9,24 @@ import {
   Sparkles,
   Sprout,
 } from 'lucide-react';
-import { STATES_AND_SLANGS } from '../utils/teluguSlang';
+import { getRegionsForLanguage } from '../services/i18n/regionalVocabulary';
+import { getTranslations } from '../services/i18n/translations';
+import { LanguageSelector } from './LanguageSelector';
 
 export function FarmerSetupScreen({
+  languageId = 'en',
   farmer,
   step, // 'id' | 'region'
   isBusy,
   error,
   reassignedFromId,
+  onSelectLanguage,
+  onRequestLocationSuggestion,
+  isLocating = false,
+  locationSuggestion = null,
+  locationPermission = 'unset',
+  onAcceptSuggestedLanguage,
+  onDismissSuggestion,
   onRegisterRandom,
   onRegisterCustom,
   onLookupExisting,
@@ -24,13 +34,9 @@ export function FarmerSetupScreen({
 }) {
   const [customId, setCustomId] = useState('');
   const [existingId, setExistingId] = useState('');
-  const [selectedStateId, setSelectedStateId] = useState(
-    farmer?.stateId || 'ap'
-  );
 
-  const activeState =
-    STATES_AND_SLANGS.find((s) => s.stateId === selectedStateId) ||
-    STATES_AND_SLANGS[0];
+  const t = getTranslations(languageId);
+  const regions = getRegionsForLanguage(languageId);
 
   const handleCustomSubmit = (e) => {
     e.preventDefault();
@@ -49,14 +55,35 @@ export function FarmerSetupScreen({
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1B7A3E] text-white shadow-sm">
             <Sprout className="h-9 w-9" aria-hidden="true" />
           </div>
-          <h1 className="text-3xl font-bold text-[#13301E]">రైతు మిత్ర</h1>
+          <h1 className="text-3xl font-bold text-[#13301E]">{t.appName}</h1>
           <p className="mt-1 text-base font-semibold text-[#1B7A3E]">
-            మీ పంటకు మీ స్నేహితుడు
+            {t.appTagline}
           </p>
           <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#CBE2CF] bg-[#E8F5EC] px-3.5 py-1 text-xs font-bold text-[#145E2F]">
             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>100% ఉచిత సేవ — లాగిన్ లేదా పాస్‌వర్డ్ అవసరం లేదు</span>
+            <span>{t.freeBadge}</span>
           </span>
+        </div>
+
+        {/* Clean Multilingual Selector & Optional Location Suggestion */}
+        <div className="mt-6 rounded-3xl border border-[#DFEDE2] bg-[#F7FBF8] p-4 sm:p-5">
+          <h2 className="text-center text-sm font-bold text-[#13301E] sm:text-base">
+            {t.setup.chooseLangHeading}
+          </h2>
+          <p className="mt-0.5 mb-3 text-center text-xs text-[#4B6855]">
+            {t.setup.chooseLangSub}
+          </p>
+
+          <LanguageSelector
+            languageId={languageId}
+            onSelectLanguage={onSelectLanguage}
+            onRequestLocationSuggestion={onRequestLocationSuggestion}
+            isLocating={isLocating}
+            locationSuggestion={locationSuggestion}
+            locationPermission={locationPermission}
+            onAcceptSuggestedLanguage={onAcceptSuggestedLanguage}
+            onDismissSuggestion={onDismissSuggestion}
+          />
         </div>
 
         {error && (
@@ -70,14 +97,13 @@ export function FarmerSetupScreen({
 
         {step === 'id' ? (
           <div className="mt-6 space-y-5">
-            {/* Option 1: New Farmer (Random or Custom 5-6 Digit ID) */}
             <div className="rounded-3xl border-2 border-[#CBE2CF] bg-[#F7FBF8] p-5">
               <h2 className="flex items-center gap-2 text-lg font-bold text-[#13301E]">
                 <Sparkles className="h-5 w-5 text-[#1B7A3E]" aria-hidden="true" />
-                <span>కొత్త రైతు ఐడీ పొందండి</span>
+                <span>{t.setup.newFarmerTitle}</span>
               </h2>
               <p className="mt-1 text-sm text-[#4B6855]">
-                మీకు ప్రత్యేకమైన 5 లేదా 6 అంకెల ఐడీ ఇస్తాము. దీనితో మీ పాత ప్రశ్నలు, నోట్స్ ఎప్పుడైనా చూడవచ్చు.
+                {t.setup.newFarmerDesc}
               </p>
 
               <button
@@ -91,7 +117,7 @@ export function FarmerSetupScreen({
                 ) : (
                   <Hash className="h-5 w-5" aria-hidden="true" />
                 )}
-                <span>కొత్త ఐడీ తయారు చేయండి (Random ID)</span>
+                <span>{t.setup.createRandomBtn}</span>
               </button>
 
               <form onSubmit={handleCustomSubmit} className="mt-4 border-t border-[#DFEDE2] pt-4">
@@ -99,7 +125,7 @@ export function FarmerSetupScreen({
                   htmlFor="custom-farmer-id"
                   className="block text-xs font-bold text-[#4B6855]"
                 >
-                  లేదా మీకు నచ్చిన 5–6 అంకెల ఐడీ ఇవ్వండి:
+                  {t.setup.orCustomLabel}
                 </label>
                 <div className="mt-2 flex gap-2">
                   <input
@@ -111,7 +137,7 @@ export function FarmerSetupScreen({
                     onChange={(e) =>
                       setCustomId(e.target.value.replace(/\D/g, '').slice(0, 6))
                     }
-                    placeholder="ఉదా: 48291"
+                    placeholder={t.setup.customPlaceholder}
                     className="min-w-0 flex-1 rounded-xl border border-[#CBE2CF] bg-white px-3.5 py-2.5 text-base font-bold tracking-widest text-[#13301E] placeholder:font-normal placeholder:tracking-normal focus:border-[#1B7A3E] focus:outline-none"
                   />
                   <button
@@ -119,21 +145,20 @@ export function FarmerSetupScreen({
                     disabled={isBusy || customId.length < 5}
                     className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-[#1B7A3E] bg-white px-4 py-2 text-sm font-bold text-[#145E2F] transition hover:bg-[#E8F5EC] disabled:opacity-45"
                   >
-                    <span>సృష్టించు</span>
+                    <span>{t.setup.createBtn}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               </form>
             </div>
 
-            {/* Option 2: Returning Farmer with Existing 5-6 Digit ID */}
             <form
               onSubmit={handleExistingSubmit}
               className="rounded-3xl border border-[#D7E8DA] bg-white p-5"
             >
               <h2 className="flex items-center gap-2 text-base font-bold text-[#13301E]">
                 <KeyRound className="h-5 w-5 text-[#1B7A3E]" aria-hidden="true" />
-                <span>ఇప్పటికే మీ దగ్గర రైతు ఐడీ ఉందా?</span>
+                <span>{t.setup.existingTitle}</span>
               </h2>
               <div className="mt-3 flex gap-2">
                 <input
@@ -144,8 +169,8 @@ export function FarmerSetupScreen({
                   onChange={(e) =>
                     setExistingId(e.target.value.replace(/\D/g, '').slice(0, 6))
                   }
-                  placeholder="మీ 5 లేదా 6 అంకెల ఐడీ నమోదు చేయండి"
-                  aria-label="ఇప్పటికే ఉన్న రైతు ఐడీ"
+                  placeholder={t.setup.existingPlaceholder}
+                  aria-label={t.setup.existingTitle}
                   className="min-w-0 flex-1 rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3.5 py-2.5 text-base font-bold tracking-widest text-[#13301E] placeholder:font-normal placeholder:tracking-normal focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
                 />
                 <button
@@ -153,7 +178,7 @@ export function FarmerSetupScreen({
                   disabled={isBusy || existingId.length < 5}
                   className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-[#145E2F] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#0F4824] disabled:opacity-45"
                 >
-                  <span>తెరవండి</span>
+                  <span>{t.setup.openBtn}</span>
                 </button>
               </div>
             </form>
@@ -165,14 +190,14 @@ export function FarmerSetupScreen({
                 role="status"
                 className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-center text-sm font-semibold text-[#92400E]"
               >
-                మీరు ఇచ్చిన ఐడీ ({reassignedFromId}) ఇప్పటికే వేరే రైతుకు ఉంది. అందుకే మీకు ప్రత్యేకమైన కొత్త ఐడీ <strong>{farmer.id}</strong> ఇవ్వబడింది.
+                {t.setup.reassignedNotice(reassignedFromId, farmer.id)}
               </div>
             )}
 
             {farmer?.id && (
               <div className="rounded-2xl border border-[#BFE0C7] bg-[#E8F5EC] px-4 py-3 text-center">
                 <span className="text-xs font-bold text-[#145E2F]">
-                  మీ రైతు ఐడీ (గుర్తుంచుకోండి):
+                  {t.setup.yourFarmerIdLabel}
                 </span>
                 <p className="mt-0.5 text-2xl font-extrabold tracking-widest text-[#13301E]">
                   {farmer.id}
@@ -183,51 +208,24 @@ export function FarmerSetupScreen({
             <div>
               <h2 className="flex items-center gap-2 text-lg font-bold text-[#13301E]">
                 <MapPin className="h-5 w-5 text-[#1B7A3E]" aria-hidden="true" />
-                <span>మీరు ఏ రాష్ట్రం నుండి వచ్చారు?</span>
+                <span>{t.setup.regionHeading}</span>
               </h2>
-              <p className="mt-1 text-sm text-[#4B6855]">
-                మీ ప్రాంతం మరియు యాసను ఎంచుకుంటే, రైతు మిత్ర మీకు అర్థమయ్యే తెలుగు యాసలో రాసి చూపిస్తుంది.
-              </p>
+              <p className="mt-1 text-sm text-[#4B6855]">{t.setup.regionSub}</p>
 
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
-                {STATES_AND_SLANGS.map((st) => {
-                  const active = st.stateId === selectedStateId;
-                  return (
-                    <button
-                      key={st.stateId}
-                      type="button"
-                      onClick={() => setSelectedStateId(st.stateId)}
-                      className={`rounded-2xl border px-3.5 py-3 text-left text-sm font-bold transition ${
-                        active
-                          ? 'border-[#1B7A3E] bg-[#1B7A3E] text-white shadow-xs'
-                          : 'border-[#D7E8DA] bg-[#F7FBF8] text-[#145E2F] hover:bg-[#E8F5EC]'
-                      }`}
-                    >
-                      {st.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-base font-bold text-[#13301E]">
-                మీ జిల్లా / తెలుగు యాసను ఎంచుకోండి:
-              </h3>
               <div className="mt-3 flex flex-col gap-3">
-                {activeState.slangs.map((slang) => {
-                  const isCurrent = farmer?.slangId === slang.slangId;
+                {regions.map((reg) => {
+                  const isCurrent = farmer?.slangId === reg.regionId;
                   return (
                     <button
-                      key={slang.slangId}
+                      key={reg.regionId}
                       type="button"
                       disabled={isBusy}
                       onClick={() =>
                         onSelectRegion({
-                          stateId: activeState.stateId,
-                          stateLabel: activeState.shortLabel,
-                          slangId: slang.slangId,
-                          slangLabel: slang.slangLabel,
+                          stateId: reg.stateId,
+                          stateLabel: reg.stateLabel,
+                          slangId: reg.regionId,
+                          slangLabel: reg.shortLabel || reg.label,
                         })
                       }
                       className={`flex items-center justify-between gap-3 rounded-2xl border-2 p-4 text-left transition active:scale-[0.99] ${
@@ -238,14 +236,16 @@ export function FarmerSetupScreen({
                     >
                       <div>
                         <span className="block text-base font-bold text-[#13301E]">
-                          {slang.slangLabel}
+                          {reg.label}
                         </span>
                         <span className="mt-0.5 block text-xs font-medium text-[#4B6855]">
-                          {slang.districts}
+                          {reg.districts}
                         </span>
-                        <span className="mt-1.5 inline-block rounded-lg bg-[#F0F7F2] px-2.5 py-1 text-xs font-semibold text-[#1B7A3E]">
-                          “{slang.samplePhrase}”
-                        </span>
+                        {reg.samplePhrase && (
+                          <span className="mt-1.5 inline-block rounded-lg bg-[#F0F7F2] px-2.5 py-1 text-xs font-semibold text-[#1B7A3E]">
+                            “{reg.samplePhrase}”
+                          </span>
+                        )}
                       </div>
                       <ArrowRight
                         className="h-5 w-5 shrink-0 text-[#1B7A3E]"

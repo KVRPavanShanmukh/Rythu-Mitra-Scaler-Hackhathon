@@ -8,24 +8,37 @@ import {
 import {
   BROWSER_TTS_MESSAGES,
   selectBestTeluguVoice,
+  selectBestVoiceForLanguage,
 } from '../services/tts/browserTtsProvider.js';
+import { getVoiceProfile } from '../services/tts/voiceRegistry.js';
 
-export { buildSpeechSegments, classifySpeechStyle, selectBestTeluguVoice, SPEECH_STYLES };
+export {
+  buildSpeechSegments,
+  classifySpeechStyle,
+  selectBestTeluguVoice,
+  selectBestVoiceForLanguage,
+  getVoiceProfile,
+  SPEECH_STYLES,
+};
 export const TTS_MESSAGES = BROWSER_TTS_MESSAGES;
 
 /**
- * React hook wrapping the provider-independent expressive Telugu TTS coordinator
- * (Neural `te-IN-ShrutiNeural` with SSML prosody + Browser `SpeechSynthesis` fallback).
+ * React hook wrapping the multilingual TTS coordinator.
  */
-export function useTextToSpeech() {
+export function useTextToSpeech({ defaultLanguageId = 'en' } = {}) {
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
   const [loadingMessageId, setLoadingMessageId] = useState(null);
   const [activeStyle, setActiveStyle] = useState(null);
   const [activeProvider, setActiveProvider] = useState('neural');
+  const [activeVoice, setActiveVoice] = useState(
+    getVoiceProfile(defaultLanguageId).providers.neural.voiceName
+  );
   const [ttsNotice, setTtsNotice] = useState(null);
 
   const isMountedRef = useRef(true);
   const coordinatorRef = useRef(null);
+  const defaultLangRef = useRef(defaultLanguageId);
+  defaultLangRef.current = defaultLanguageId;
 
   if (!coordinatorRef.current) {
     coordinatorRef.current = createTtsCoordinator({
@@ -42,6 +55,9 @@ export function useTextToSpeech() {
         }
         if ('activeProvider' in patch) {
           setActiveProvider(patch.activeProvider);
+        }
+        if ('activeVoice' in patch) {
+          setActiveVoice(patch.activeVoice);
         }
         if ('ttsNotice' in patch) {
           setTtsNotice(patch.ttsNotice);
@@ -83,6 +99,7 @@ export function useTextToSpeech() {
       messageId,
       text,
       {
+        languageId = null,
         autoTriggered = false,
         forceReplay = false,
         style = null,
@@ -98,18 +115,19 @@ export function useTextToSpeech() {
         !forceReplay &&
         (speakingMessageId === messageId || loadingMessageId === messageId)
       ) {
-        coordinatorRef.current?.stop();
+        stop();
         return;
       }
 
       coordinatorRef.current?.speak(messageId, text, {
+        languageId: languageId || defaultLangRef.current,
         style,
         intent,
         isConversationComplete,
         isFinalGuidance,
       });
     },
-    [loadingMessageId, speakingMessageId]
+    [loadingMessageId, speakingMessageId, stop]
   );
 
   return {
@@ -118,6 +136,7 @@ export function useTextToSpeech() {
     loadingMessageId,
     activeStyle,
     activeProvider,
+    activeVoice,
     ttsNotice,
     speak,
     stop,

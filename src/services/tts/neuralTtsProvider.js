@@ -1,20 +1,28 @@
 /**
- * Neural Telugu TTS Provider calling `/api/tts` (`te-IN-ShrutiNeural` with SSML prosody).
- * Supports per-segment prosody (`rate`, `pitch`), Blob caching, prefetching, and aborting.
+ * Language-Aware Neural TTS Provider calling `/api/tts`.
+ * Resolves verified primary voice per language via `voiceRegistry.js`
+ * (`en-IN-NeerjaExpressiveNeural` Female, `te-IN-ShrutiNeural` Female,
+ * `ta-IN-PallaviNeural` Female, `kn-IN-GaganNeural` Male, `ml-IN-MidhunNeural` Male),
+ * with client Blob caching and prefetching.
  */
 
-const MAX_BLOB_CACHE = 60;
+import { getVoiceProfile, resolveNeuralVoice } from './voiceRegistry.js';
+
+const MAX_BLOB_CACHE = 80;
 
 export function createNeuralTtsProvider() {
   const blobCache = new Map();
   const inflightMap = new Map();
-  let activeAbortControllers = new Set();
+  const activeAbortControllers = new Set();
 
-  const makeCacheKey = (segment) =>
-    `${segment.text}|${segment.neuralRate}|${segment.neuralPitch}`;
+  const makeCacheKey = (segment, languageId, voiceName) =>
+    `${languageId}|${voiceName}|${segment.text}|${segment.neuralRate}|${segment.neuralPitch}`;
 
-  const fetchAudioBlob = async (segment) => {
-    const key = makeCacheKey(segment);
+  const fetchAudioBlob = async (segment, languageId = 'en') => {
+    const profile = getVoiceProfile(languageId);
+    const voiceName = resolveNeuralVoice(profile.languageId);
+    const key = makeCacheKey(segment, profile.languageId, voiceName);
+
     if (blobCache.has(key)) {
       return blobCache.get(key);
     }
@@ -32,6 +40,8 @@ export function createNeuralTtsProvider() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: segment.text,
+            languageId: profile.languageId,
+            voice: voiceName,
             rate: segment.neuralRate,
             pitch: segment.neuralPitch,
           }),
@@ -63,10 +73,10 @@ export function createNeuralTtsProvider() {
     return requestPromise;
   };
 
-  const prefetch = (segment) => {
+  const prefetch = (segment, languageId = 'en') => {
     if (!segment?.text) return;
-    fetchAudioBlob(segment).catch(() => {
-      // Prefetch errors are handled when the segment is actually played
+    fetchAudioBlob(segment, languageId).catch(() => {
+      // Prefetch failures are handled transparently during active playback
     });
   };
 

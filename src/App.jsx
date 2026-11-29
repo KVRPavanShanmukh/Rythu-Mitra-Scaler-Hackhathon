@@ -17,6 +17,17 @@ import {
   updateFarmerProfile,
 } from './services/farmerApi';
 import {
+  getLanguageConfig,
+  normalizeLanguageId,
+} from './services/i18n/languageConfig';
+import { requestApproximateLocationSuggestion } from './services/i18n/languageDetection';
+import {
+  loadLanguagePreferences,
+  saveLanguagePreferences,
+} from './services/i18n/languageManager';
+import { getRegionMeta } from './services/i18n/regionalVocabulary';
+import { getTranslations } from './services/i18n/translations';
+import {
   formatConversationForNote,
   getSavedActiveConversationId,
   normalizeConversationRecord,
@@ -28,6 +39,16 @@ function createId(prefix) {
 }
 
 export function App() {
+  const initialLangPrefs = useMemo(() => loadLanguagePreferences(), []);
+
+  const [languageId, setLanguageId] = useState(initialLangPrefs.languageId);
+  const [regionId, setRegionId] = useState(initialLangPrefs.regionId);
+  const [locationPermission, setLocationPermission] = useState(
+    initialLangPrefs.locationPermission
+  );
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationSuggestion, setLocationSuggestion] = useState(null);
+
   const [farmer, setFarmer] = useState(null);
   const [setupStep, setSetupStep] = useState('id'); // 'id' | 'region' | 'ready'
   const [isBootstrapping, setIsBootstrapping] = useState(true);
@@ -50,6 +71,25 @@ export function App() {
   historyRef.current = historyItems;
   const farmerRef = useRef(farmer);
   farmerRef.current = farmer;
+  const languageIdRef = useRef(languageId);
+  languageIdRef.current = languageId;
+  const regionIdRef = useRef(regionId);
+  regionIdRef.current = regionId;
+
+  const t = useMemo(() => getTranslations(languageId), [languageId]);
+  const activeRegionMeta = useMemo(
+    () => getRegionMeta(languageId, regionId),
+    [languageId, regionId]
+  );
+
+  // Sync document lang & title whenever language changes
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      const cfg = getLanguageConfig(languageId);
+      document.documentElement.lang = cfg.id;
+      document.title = `${t.appName} — ${t.appTagline}`;
+    }
+  }, [languageId, t]);
 
   const {
     isSupported: isSpeechSupported,
@@ -64,7 +104,7 @@ export function App() {
     startListening,
     stopListening,
     retryListening,
-  } = useSpeechRecognition();
+  } = useSpeechRecognition({ languageId });
 
   const {
     speakingMessageId,
@@ -72,7 +112,7 @@ export function App() {
     ttsNotice,
     speak,
     stop: stopSpeaking,
-  } = useTextToSpeech();
+  } = useTextToSpeech({ defaultLanguageId: languageId });
 
   const activeConversation = useMemo(() => {
     if (!activeConversationId) return null;
@@ -80,7 +120,14 @@ export function App() {
     return found ? normalizeConversationRecord(found) : null;
   }, [activeConversationId, historyItems]);
 
-  // Restore saved 5-6 digit Farmer ID, conversations, notes, and active session on load
+  const syncToDatabase = useCallback((farmerId, updates) => {
+    if (!farmerId) return;
+    updateFarmerProfile(farmerId, updates).catch(() => {
+      // Keep UI responsive
+    });
+  }, []);
+
+  // Explicitly restore Farmer ID & saved history/notes without altering chosen language silently
   useEffect(() => {
     let cancelled = false;
 
@@ -111,6 +158,12 @@ export function App() {
           setActiveConversationId(savedConvId);
         }
 
+        if (loadedFarmer.slangId) {
+          setRegionId(
+            getRegionMeta(languageIdRef.current, loadedFarmer.slangId).regionId
+          );
+        }
+
         setSetupStep(loadedFarmer.slangId ? 'ready' : 'region');
       } catch {
         if (!cancelled) {
@@ -130,11 +183,60 @@ export function App() {
     };
   }, []);
 
-  const syncToDatabase = useCallback((farmerId, updates) => {
-    if (!farmerId) return;
-    updateFarmerProfile(farmerId, updates).catch(() => {
-      // Keep UI responsive
-    });
+  const handleSelectLanguage = useCallback(
+    (nextLangRaw, preferredRegionId = null) => {
+      const nextLang = normalizeLanguageId(nextLangRaw);
+      stopSpeaking();
+      const regionMeta = getRegionMeta(nextLang, preferredRegionId);
+
+      const saved = saveLanguagePreferences({
+        languageId: nextLang,
+        regionId: regionMeta.regionId,
+      });
+
+      setLanguageId(saved.languageId);
+      setRegionId(saved.regionId);
+      setLocationSuggestion(null);
+      setSetupError(null);
+
+      // Update farmer's active region preference cleanly WITHOUT altering Farmer ID, history, or notes
+      if (farmerRef.current?.id) {
+        updateFarmerProfile(farmerRef.current.id, {
+          languageId: saved.languageId,
+          stateId: regionMeta.stateId,
+          stateLabel: regionMeta.stateLabel,
+          slangId: regionMeta.regionId,
+          slangLabel: regionMeta.shortLabel || regionMeta.label,
+        })
+          .then((updated) => setFarmer(updated))
+          .catch(() => {});
+      }
+    },
+    [stopSpeaking]
+  );
+
+  const handleRequestLocationSuggestion = useCallback(async () => {
+    setIsLocating(true);
+    try {
+      const result = await requestApproximateLocationSuggestion();
+      setLocationPermission(result.permission);
+      saveLanguagePreferences({ locationPermission: result.permission });
+      setLocationSuggestion(result.suggestion);
+    } finally {
+      setIsLocating(false);
+    }
+  }, []);
+
+  const handleAcceptSuggestedLanguage = useCallback(
+    (suggestedLangId, suggestedRegionId) => {
+      handleSelectLanguage(suggestedLangId, suggestedRegionId);
+    },
+    [handleSelectLanguage]
+  );
+
+  const handleDismissSuggestion = useCallback(() => {
+    setLocationSuggestion(null);
+    saveLanguagePreferences({ suggestionDismissed: true });
   }, []);
 
   const handleRegisterRandom = useCallback(async () => {
@@ -142,68 +244,77 @@ export function App() {
     setReassignedFromId(null);
     setIsSetupBusy(true);
     try {
-      const { farmer: created } = await registerFarmer();
-      setSavedFarmerId(created.id);
-      setFarmer(created);
-      setHistoryItems([]);
-      setNotes([]);
-      setActiveConversationId('');
-      setSetupStep('region');
-    } catch (err) {
-      setSetupError(err?.message || 'కొత్త ఐడీ తయారు చేయలేకపోయాము.');
-    } finally {
-      setIsSetupBusy(false);
-    }
-  }, []);
-
-  const handleRegisterCustom = useCallback(async (customId) => {
-    setSetupError(null);
-    setReassignedFromId(null);
-    setIsSetupBusy(true);
-    try {
-      const { farmer: created, reassignedFrom } = await registerFarmer({
-        customId,
+      const { farmer: created } = await registerFarmer({
+        languageId: languageIdRef.current,
       });
       setSavedFarmerId(created.id);
       setFarmer(created);
-      setReassignedFromId(reassignedFrom);
       setHistoryItems([]);
       setNotes([]);
       setActiveConversationId('');
       setSetupStep('region');
     } catch (err) {
-      setSetupError(err?.message || 'ఐడీ నమోదు చేయలేకపోయాము.');
+      setSetupError(err?.message || t.setup.errors.randomFailed);
     } finally {
       setIsSetupBusy(false);
     }
-  }, []);
+  }, [t]);
 
-  const handleLookupExisting = useCallback(async (existingId) => {
-    setSetupError(null);
-    setIsSetupBusy(true);
-    try {
-      const loaded = await fetchFarmerById(existingId.trim());
-      const normalizedHistory = Array.isArray(loaded.history)
-        ? loaded.history.map(normalizeConversationRecord).filter(Boolean)
-        : [];
-      setSavedFarmerId(loaded.id);
-      setFarmer(loaded);
-      setHistoryItems(normalizedHistory);
-      setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
+  const handleRegisterCustom = useCallback(
+    async (customId) => {
+      setSetupError(null);
+      setReassignedFromId(null);
+      setIsSetupBusy(true);
+      try {
+        const { farmer: created, reassignedFrom } = await registerFarmer({
+          customId,
+          languageId: languageIdRef.current,
+        });
+        setSavedFarmerId(created.id);
+        setFarmer(created);
+        setReassignedFromId(reassignedFrom);
+        setHistoryItems([]);
+        setNotes([]);
+        setActiveConversationId('');
+        setSetupStep('region');
+      } catch (err) {
+        setSetupError(err?.message || t.setup.errors.registerFailed);
+      } finally {
+        setIsSetupBusy(false);
+      }
+    },
+    [t]
+  );
 
-      const savedConvId = getSavedActiveConversationId(loaded.id);
-      setActiveConversationId(
-        savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
-          ? savedConvId
-          : ''
-      );
-      setSetupStep(loaded.slangId ? 'ready' : 'region');
-    } catch (err) {
-      setSetupError(err?.message || 'ఈ ఐడీతో ఖాతా కనిపించలేదు.');
-    } finally {
-      setIsSetupBusy(false);
-    }
-  }, []);
+  const handleLookupExisting = useCallback(
+    async (existingId) => {
+      setSetupError(null);
+      setIsSetupBusy(true);
+      try {
+        const loaded = await fetchFarmerById(existingId.trim());
+        const normalizedHistory = Array.isArray(loaded.history)
+          ? loaded.history.map(normalizeConversationRecord).filter(Boolean)
+          : [];
+        setSavedFarmerId(loaded.id);
+        setFarmer(loaded);
+        setHistoryItems(normalizedHistory);
+        setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
+
+        const savedConvId = getSavedActiveConversationId(loaded.id);
+        setActiveConversationId(
+          savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
+            ? savedConvId
+            : ''
+        );
+        setSetupStep(loaded.slangId ? 'ready' : 'region');
+      } catch (err) {
+        setSetupError(err?.message || t.setup.errors.notFound);
+      } finally {
+        setIsSetupBusy(false);
+      }
+    },
+    [t]
+  );
 
   const handleSelectRegion = useCallback(
     async ({ stateId, stateLabel, slangId, slangLabel }) => {
@@ -211,7 +322,15 @@ export function App() {
       setSetupError(null);
       setIsSetupBusy(true);
       try {
+        const currentLang = languageIdRef.current;
+        saveLanguagePreferences({
+          languageId: currentLang,
+          regionId: slangId,
+        });
+        setRegionId(slangId);
+
         const updated = await updateFarmerProfile(farmerRef.current.id, {
+          languageId: currentLang,
           stateId,
           stateLabel,
           slangId,
@@ -221,12 +340,12 @@ export function App() {
         setReassignedFromId(null);
         setSetupStep('ready');
       } catch (err) {
-        setSetupError(err?.message || 'ప్రాంతం వివరాలు సేవ్ చేయలేకపోయాము.');
+        setSetupError(err?.message || t.setup.errors.saveRegionFailed);
       } finally {
         setIsSetupBusy(false);
       }
     },
-    []
+    [t]
   );
 
   const handleSwitchFarmer = useCallback(() => {
@@ -262,6 +381,8 @@ export function App() {
       const conv = normalizeConversationRecord(conversationInput);
       if (!conv) return;
 
+      const convLang = conv.languageId || languageIdRef.current;
+
       setNotes((prev) => {
         if (
           prev.some(
@@ -274,13 +395,15 @@ export function App() {
         }
 
         const firstTurn = conv.turns?.[0] || {};
-        const noteText = formatConversationForNote(conv);
+        const noteText = formatConversationForNote(conv, convLang);
         const newNote = {
           id: createId('note'),
+          languageId: convLang,
           sourceConversationId: conv.id,
           sourceExchangeId: conv.id,
           source: 'ai',
-          cropLabel: conv.cropLabel || 'పంట సలహా',
+          cropLabel:
+            conv.cropLabel || getTranslations(convLang).assistantView.assistantLabel,
           question: firstTurn.question || '',
           text: noteText,
           voiceText: conv.turns?.[conv.turns.length - 1]?.voiceText || noteText,
@@ -319,7 +442,10 @@ export function App() {
       }
 
       const currentFarmer = farmerRef.current;
-      const slangId = currentFarmer?.slangId || 'coastal';
+      const activeLang = languageIdRef.current;
+      const activeRegion = regionIdRef.current;
+      const regionMeta = getRegionMeta(activeLang, activeRegion);
+
       const currentConvId = activeConversationIdRef.current;
       const existingRaw = currentConvId
         ? historyRef.current.find((item) => item.id === currentConvId)
@@ -330,10 +456,16 @@ export function App() {
       const priorTurns = existingConv?.turns || [];
 
       responseTimerRef.current = setTimeout(() => {
-        const result = getAgriculturalAdviceWithMeta(cleaned, priorTurns, slangId);
+        const convLang = existingConv?.languageId || activeLang;
+        const result = getAgriculturalAdviceWithMeta(cleaned, priorTurns, {
+          languageId: convLang,
+          regionId: activeRegion,
+        });
 
         const newTurn = {
           id: createId('qa'),
+          languageId: convLang,
+          regionId: regionMeta.regionId,
           intent: result.intent,
           secondaryIntents: result.secondaryIntents,
           speakingStyle: result.speakingStyle,
@@ -341,8 +473,8 @@ export function App() {
           answer: result.text,
           voiceText: result.voiceText,
           cropLabel: result.cropLabel,
-          slangId,
-          slangLabel: currentFarmer?.slangLabel || '',
+          slangId: regionMeta.regionId,
+          slangLabel: regionMeta.shortLabel || regionMeta.label,
           options: result.options || [],
           links: result.links || [],
           collectedSummary: result.collectedSummary || {},
@@ -353,9 +485,17 @@ export function App() {
         const convId = existingConv?.id || createId('conv');
         const updatedConversation = {
           id: convId,
+          languageId: convLang,
           intent: result.intent,
-          cropLabel: result.cropLabel || existingConv?.cropLabel || 'పంట సలహా',
-          slangLabel: currentFarmer?.slangLabel || existingConv?.slangLabel || '',
+          cropLabel:
+            result.cropLabel ||
+            existingConv?.cropLabel ||
+            getTranslations(convLang).assistantView.assistantLabel,
+          slangLabel:
+            regionMeta.shortLabel ||
+            regionMeta.label ||
+            existingConv?.slangLabel ||
+            '',
           collectedSummary: {
             ...(existingConv?.collectedSummary || {}),
             ...(result.collectedSummary || {}),
@@ -382,8 +522,8 @@ export function App() {
           handleSaveConversationToNotes(updatedConversation);
         }
 
-        // Start speaking immediately with the matched emotional speaking style
         speak(newTurn.id, newTurn.voiceText, {
+          languageId: convLang,
           autoTriggered: true,
           style: result.speakingStyle,
           intent: result.intent,
@@ -467,11 +607,14 @@ export function App() {
   }, [clearMicError, resetTranscript, stopListening, stopSpeaking]);
 
   const handleAddPersonalNote = useCallback(
-    ({ cropLabel, text, source }) => {
+    ({ languageId: noteLang, cropLabel, text, source }) => {
+      const activeLang = noteLang || languageIdRef.current;
+      const tags = getTranslations(activeLang).notes.cropTags;
       const newNote = {
         id: createId('note'),
+        languageId: activeLang,
         source: source || 'farmer',
-        cropLabel: cropLabel || 'ఇతర',
+        cropLabel: cropLabel || tags[tags.length - 1],
         text,
         voiceText: text,
         createdAt: new Date().toISOString(),
@@ -560,7 +703,7 @@ export function App() {
         </div>
         <div className="inline-flex items-center gap-2 text-base font-bold">
           <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-          <span>రైతు మిత్ర లోడ్ అవుతోంది...</span>
+          <span>{t.loading}</span>
         </div>
       </div>
     );
@@ -569,11 +712,19 @@ export function App() {
   if (setupStep !== 'ready') {
     return (
       <FarmerSetupScreen
+        languageId={languageId}
         farmer={farmer}
         step={setupStep}
         isBusy={isSetupBusy}
         error={setupError}
         reassignedFromId={reassignedFromId}
+        onSelectLanguage={handleSelectLanguage}
+        onRequestLocationSuggestion={handleRequestLocationSuggestion}
+        isLocating={isLocating}
+        locationSuggestion={locationSuggestion}
+        locationPermission={locationPermission}
+        onAcceptSuggestedLanguage={handleAcceptSuggestedLanguage}
+        onDismissSuggestion={handleDismissSuggestion}
         onRegisterRandom={handleRegisterRandom}
         onRegisterCustom={handleRegisterCustom}
         onLookupExisting={handleLookupExisting}
@@ -585,8 +736,16 @@ export function App() {
   return (
     <div className="flex min-h-dvh flex-col bg-[#F4F9F4] text-[#13301E]">
       <Header
+        languageId={languageId}
         farmerId={farmer?.id}
-        slangLabel={farmer?.slangLabel}
+        regionLabel={activeRegionMeta.shortLabel || activeRegionMeta.label}
+        onSelectLanguage={handleSelectLanguage}
+        onRequestLocationSuggestion={handleRequestLocationSuggestion}
+        isLocating={isLocating}
+        locationSuggestion={locationSuggestion}
+        locationPermission={locationPermission}
+        onAcceptSuggestedLanguage={handleAcceptSuggestedLanguage}
+        onDismissSuggestion={handleDismissSuggestion}
         onChangeRegion={() => {
           stopListening();
           stopSpeaking();
@@ -599,6 +758,7 @@ export function App() {
       />
 
       <ModeNavigation
+        languageId={languageId}
         activeTab={activeTab}
         onSelectTab={handleTabChange}
         historyCount={historyItems.length}
@@ -608,8 +768,9 @@ export function App() {
       <main className="flex flex-1 flex-col">
         {activeTab === 'speak' && (
           <VoiceAssistantView
+            languageId={languageId}
             activeConversation={activeConversation}
-            slangLabel={farmer?.slangLabel}
+            regionLabel={activeRegionMeta.shortLabel || activeRegionMeta.label}
             isListening={isListening}
             isProcessing={isProcessing}
             interimTranscript={interimTranscript}
@@ -642,6 +803,7 @@ export function App() {
 
         {activeTab === 'history' && (
           <HistoryView
+            languageId={languageId}
             historyItems={historyItems}
             savedSourceIds={savedSourceIds}
             speakingMessageId={speakingMessageId}
@@ -661,6 +823,7 @@ export function App() {
 
         {activeTab === 'notes' && (
           <NotesView
+            languageId={languageId}
             notes={notes}
             speakingMessageId={speakingMessageId}
             loadingMessageId={loadingMessageId}
