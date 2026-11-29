@@ -32,6 +32,7 @@ export function NotesView({
   const {
     isSupported: isVoiceNoteSupported,
     isListening: isDictating,
+    interimTranscript: dictationInterim,
     transcript: dictationTranscript,
     error: dictationError,
     resetTranscript,
@@ -40,10 +41,10 @@ export function NotesView({
   } = useSpeechRecognition();
 
   useEffect(() => {
-    if (isDictating) {
+    if (dictationTranscript) {
       setDraftText(dictationTranscript);
     }
-  }, [dictationTranscript, isDictating]);
+  }, [dictationTranscript]);
 
   const handleToggleDictate = () => {
     if (isDictating) {
@@ -148,7 +149,9 @@ export function NotesView({
 
         {isDictating && (
           <p className="mb-2 rounded-xl bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#B91C1C]">
-            వింటున్నాను... {dictationTranscript || 'మీ నోట్ తెలుగులో చెప్పండి'}
+            వింటున్నాను...{' '}
+            {[dictationTranscript, dictationInterim].filter(Boolean).join(' ') ||
+              'మీ నోట్ తెలుగులో చెప్పండి'}
           </p>
         )}
         {dictationError && (

@@ -27,6 +27,7 @@ export function App() {
   const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [isSetupBusy, setIsSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState(null);
+  const [reassignedFromId, setReassignedFromId] = useState(null);
 
   const [activeTab, setActiveTab] = useState('speak');
   const [activeExchange, setActiveExchange] = useState(null);
@@ -35,6 +36,8 @@ export function App() {
   const [isProcessing, setIsProcessing] = useState(false);
 
   const responseTimerRef = useRef(null);
+  const isProcessingRef = useRef(false);
+  const lastSubmissionRef = useRef({ text: '', at: 0 });
   const historyRef = useRef(historyItems);
   historyRef.current = historyItems;
   const farmerRef = useRef(farmer);
@@ -43,6 +46,7 @@ export function App() {
   const {
     isSupported: isSpeechSupported,
     isListening,
+    interimTranscript,
     transcript: draftText,
     setTranscript: setDraftText,
     error: micError,
@@ -50,6 +54,7 @@ export function App() {
     resetTranscript,
     startListening,
     stopListening,
+    retryListening,
   } = useSpeechRecognition();
 
   const {
@@ -108,9 +113,10 @@ export function App() {
 
   const handleRegisterRandom = useCallback(async () => {
     setSetupError(null);
+    setReassignedFromId(null);
     setIsSetupBusy(true);
     try {
-      const created = await registerFarmer();
+      const { farmer: created } = await registerFarmer();
       setSavedFarmerId(created.id);
       setFarmer(created);
       setHistoryItems([]);
@@ -126,11 +132,15 @@ export function App() {
 
   const handleRegisterCustom = useCallback(async (customId) => {
     setSetupError(null);
+    setReassignedFromId(null);
     setIsSetupBusy(true);
     try {
-      const created = await registerFarmer({ customId });
+      const { farmer: created, reassignedFrom } = await registerFarmer({
+        customId,
+      });
       setSavedFarmerId(created.id);
       setFarmer(created);
+      setReassignedFromId(reassignedFrom);
       setHistoryItems([]);
       setNotes([]);
       setActiveExchange(null);
@@ -173,6 +183,7 @@ export function App() {
           slangLabel,
         });
         setFarmer(updated);
+        setReassignedFromId(null);
         setSetupStep('ready');
       } catch (err) {
         setSetupError(err?.message || 'ప్రాంతం వివరాలు సేవ్ చేయలేకపోయాము.');
@@ -194,6 +205,7 @@ export function App() {
     setHistoryItems([]);
     setNotes([]);
     setSetupError(null);
+    setReassignedFromId(null);
     setSetupStep('id');
   }, [clearMicError, resetTranscript, stopListening, stopSpeaking]);
 
@@ -209,12 +221,22 @@ export function App() {
 
   const handleFarmerMessage = useCallback(
     (farmerText) => {
-      const cleaned = farmerText.trim();
-      if (!cleaned) return;
+      const cleaned = (farmerText || '').trim();
+      if (!cleaned || isProcessingRef.current) return;
+
+      const now = Date.now();
+      if (
+        lastSubmissionRef.current.text === cleaned &&
+        now - lastSubmissionRef.current.at < 1500
+      ) {
+        return;
+      }
+      lastSubmissionRef.current = { text: cleaned, at: now };
 
       stopSpeaking();
       clearMicError();
       setActiveTab('speak');
+      isProcessingRef.current = true;
       setIsProcessing(true);
 
       if (responseTimerRef.current) {
@@ -248,6 +270,7 @@ export function App() {
         const nextHistory = [exchange, ...historyRef.current];
         setActiveExchange(exchange);
         setHistoryItems(nextHistory);
+        isProcessingRef.current = false;
         setIsProcessing(false);
         syncToDatabase(currentFarmer?.id, { history: nextHistory });
 
@@ -267,6 +290,11 @@ export function App() {
     startListening(draftText);
   }, [draftText, isListening, startListening, stopListening, stopSpeaking]);
 
+  const handleRetryMic = useCallback(() => {
+    stopSpeaking();
+    retryListening();
+  }, [retryListening, stopSpeaking]);
+
   const handleClearDraft = useCallback(() => {
     stopSpeaking();
     clearMicError();
@@ -275,7 +303,7 @@ export function App() {
 
   const handleConfirmSendDraft = useCallback(() => {
     const trimmed = draftText.trim();
-    if (!trimmed) return;
+    if (!trimmed || isProcessingRef.current) return;
     resetTranscript();
     handleFarmerMessage(trimmed);
   }, [draftText, handleFarmerMessage, resetTranscript]);
@@ -289,6 +317,7 @@ export function App() {
     stopSpeaking();
     clearMicError();
     resetTranscript();
+    isProcessingRef.current = false;
     setIsProcessing(false);
     setActiveExchange(null);
     setActiveTab('speak');
@@ -421,6 +450,7 @@ export function App() {
         step={setupStep}
         isBusy={isSetupBusy}
         error={setupError}
+        reassignedFromId={reassignedFromId}
         onRegisterRandom={handleRegisterRandom}
         onRegisterCustom={handleRegisterCustom}
         onLookupExisting={handleLookupExisting}
@@ -459,6 +489,7 @@ export function App() {
             slangLabel={farmer?.slangLabel}
             isListening={isListening}
             isProcessing={isProcessing}
+            interimTranscript={interimTranscript}
             draftText={draftText}
             micError={micError}
             isSpeechSupported={isSpeechSupported}
@@ -469,6 +500,7 @@ export function App() {
               activeExchange && savedSourceIds.has(activeExchange.id)
             )}
             onToggleMic={handleToggleMic}
+            onRetryMic={handleRetryMic}
             onChangeDraft={setDraftText}
             onClearDraft={handleClearDraft}
             onConfirmSendDraft={handleConfirmSendDraft}

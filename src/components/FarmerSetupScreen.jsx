@@ -16,6 +16,7 @@ export function FarmerSetupScreen({
   step, // 'id' | 'region'
   isBusy,
   error,
+  reassignedFromId,
   onRegisterRandom,
   onRegisterCustom,
   onLookupExisting,
@@ -159,6 +160,15 @@ export function FarmerSetupScreen({
           </div>
         ) : (
           <div className="mt-6 space-y-5">
+            {reassignedFromId && farmer?.id && (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-center text-sm font-semibold text-[#92400E]"
+              >
+                మీరు ఇచ్చిన ఐడీ ({reassignedFromId}) ఇప్పటికే వేరే రైతుకు ఉంది. అందుకే మీకు ప్రత్యేకమైన కొత్త ఐడీ <strong>{farmer.id}</strong> ఇవ్వబడింది.
+              </div>
+            )}
+
             {farmer?.id && (
               <div className="rounded-2xl border border-[#BFE0C7] bg-[#E8F5EC] px-4 py-3 text-center">
                 <span className="text-xs font-bold text-[#145E2F]">

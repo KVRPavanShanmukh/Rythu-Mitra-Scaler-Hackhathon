@@ -68,6 +68,59 @@ export function getSlangMeta(slangId) {
   };
 }
 
+const REGIONAL_VOCAB_MAP = {
+  common: [
+    ['వేరుశెనగ', 'వేరుశనగ'],
+    ['వేరు శనగ', 'వేరుశనగ'],
+    ['చెనక్కాయ', 'వేరుశనగ'],
+    ['పల్లీ', 'వేరుశనగ'],
+    ['మిరప', 'మిర్చి'],
+    ['వడ్లు', 'వరి'],
+    ['చీడ', 'పురుగు'],
+    ['పెరగడం లేదు', 'ఎదుగుదల తక్కువ'],
+    ['సరిగా పెరగ', 'ఎదుగుదల తక్కువ'],
+  ],
+  rayalaseema: [
+    ['చేలో', 'పొలంలో'],
+    ['సూడండి', 'చూడండి'],
+    ['సెప్ప', 'చెప్ప'],
+    ['బూడిద మచ్చ', 'మచ్చ'],
+  ],
+  uttarandhra: [
+    ['మడిలో', 'పొలంలో'],
+    ['పాదిలో', 'పొలంలో'],
+    ['సెయ్య', 'చేయ'],
+  ],
+  telangana: [
+    ['చేనుల', 'పొలంలో'],
+    ['పంటల', 'పొలంలో'],
+    ['జెయ్య', 'చేయ'],
+  ],
+  coastal: [
+    ['చేనులో', 'పొలంలో'],
+  ],
+};
+
+/**
+ * Normalizes regional Telugu farmer expressions into canonical agricultural terms
+ * while keeping speech recognition configured to standard `te-IN`.
+ */
+export function normalizeRegionalExpressions(rawText, slangId = 'coastal') {
+  let normalized = (rawText || '').trim().toLowerCase();
+  if (!normalized) return '';
+
+  const rules = [
+    ...REGIONAL_VOCAB_MAP.common,
+    ...(REGIONAL_VOCAB_MAP[slangId] || []),
+  ];
+
+  for (const [regionalTerm, canonicalTerm] of rules) {
+    normalized = normalized.replaceAll(regionalTerm, canonicalTerm);
+  }
+
+  return normalized;
+}
+
 /**
  * Converts standard Telugu agricultural guidance into the farmer's regional
  * district slang for display on screen, while preserving standard Telugu for audio TTS.

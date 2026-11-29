@@ -5,9 +5,6 @@ node_modules/
 dist/
 dist-ssr/
 
-# Local database
-server/data/
-
 # Logs
 logs/
 *.log

@@ -2,11 +2,13 @@ import { CheckCircle2, RotateCcw, Send } from 'lucide-react';
 import { SpeakerButton } from './SpeakerButton';
 
 /**
- * Displays live accumulating Telugu speech while recording, and once stopped,
- * lets the farmer verify (read/listen/edit) and manually confirm-send.
+ * Shows live interim + confirmed Telugu speech while recording, and once stopped,
+ * renders only confirmed final speech in an editable textarea for manual verification
+ * and manual submission ("నిర్ధారించి పంపండి").
  */
 export function SpokenDraftVerifier({
   draftText,
+  interimTranscript = '',
   isListening,
   isProcessing,
   isVerifyingAudio,
@@ -16,6 +18,8 @@ export function SpokenDraftVerifier({
   onClearDraft,
   onConfirmSend,
 }) {
+  const livePreview = [draftText, interimTranscript].filter(Boolean).join(' ').trim();
+
   if (!isListening && !draftText) {
     return null;
   }
@@ -27,12 +31,12 @@ export function SpokenDraftVerifier({
           {isListening ? (
             <>
               <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#DC2626]" />
-              <span>మీరు మాట్లాడుతున్నది ఇక్కడ కనిపిస్తుంది...</span>
+              <span>వింటున్నాను... మీరు మాట్లాడుతున్నది ఇక్కడ కనిపిస్తుంది</span>
             </>
           ) : (
             <>
               <CheckCircle2 className="h-4 w-4 text-[#1B7A3E]" aria-hidden="true" />
-              <span>సరిచూసుకోండి — మీరు చెప్పినది సరైనదేనా?</span>
+              <span>సరిచూసుకోండి — అవసరమైతే మార్చి పంపండి</span>
             </>
           )}
         </span>
@@ -40,11 +44,11 @@ export function SpokenDraftVerifier({
 
       {isListening ? (
         <div className="min-h-[76px] rounded-xl border border-[#D7E8DA] bg-white px-3.5 py-3 text-base font-medium leading-relaxed text-[#13301E]">
-          {draftText ? (
-            <span>{draftText}</span>
+          {livePreview ? (
+            <span>{livePreview}</span>
           ) : (
             <span className="text-sm text-[#6B8574]">
-              తెలుగులో నెమ్మదిగా మాట్లాడండి... మాటలు ఇక్కడ ఒక్కొక్కటిగా వస్తాయి.
+              తెలుగులో మాట్లాడండి...
             </span>
           )}
         </div>
@@ -59,7 +63,7 @@ export function SpokenDraftVerifier({
           />
 
           <p className="mt-1.5 text-xs text-[#4B6855]">
-            మాట సరైనదో లేదో “వినండి” నొక్కి విని చూడండి. ఖచ్చితంగా ఉన్నాక “నిర్ధారించి పంపండి” నొక్కండి.
+            మాట సరైనదో లేదో “వినండి” నొక్కి విని చూడండి. సరిగ్గా ఉంటే “నిర్ధారించి పంపండి” నొక్కండి.
           </p>
 
           <div className="mt-3 flex flex-wrap items-center gap-2.5">

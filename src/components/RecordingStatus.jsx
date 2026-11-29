@@ -1,20 +1,34 @@
-import { AlertCircle, Loader2, Mic } from 'lucide-react';
+import { AlertCircle, Loader2, Mic, RotateCcw } from 'lucide-react';
 
 export function RecordingStatus({
   isListening,
   isProcessing,
   interimTranscript,
   error,
+  onRetry,
 }) {
   if (error) {
     return (
       <div
         role="status"
         aria-live="polite"
-        className="inline-flex max-w-md items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-center text-sm font-medium text-[#991B1B]"
+        className="flex flex-col items-center gap-2"
       >
-        <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{error}</span>
+        <div className="inline-flex max-w-md items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-center text-sm font-semibold text-[#991B1B]">
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#CBE2CF] bg-white px-4 py-1.5 text-xs font-bold text-[#145E2F] shadow-xs transition hover:bg-[#E8F5EC]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>మళ్లీ ప్రయత్నించండి</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -44,7 +58,7 @@ export function RecordingStatus({
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#EF4444] opacity-75" />
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#DC2626]" />
           </span>
-          <span>వింటున్నాను... తెలుగులో మాట్లాడండి</span>
+          <span>వింటున్నాను...</span>
         </div>
 
         {interimTranscript && (

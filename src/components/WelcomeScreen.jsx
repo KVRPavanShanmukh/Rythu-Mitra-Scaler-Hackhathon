@@ -6,11 +6,14 @@ import { SpokenDraftVerifier } from './SpokenDraftVerifier';
 export function WelcomeScreen({
   isListening,
   isProcessing,
+  interimTranscript,
   draftText,
   error,
+  isSpeechSupported,
   isVerifyingAudio,
   isLoadingVerifyAudio,
   onToggleMic,
+  onRetryMic,
   onChangeDraft,
   onVerifyDraftAudio,
   onClearDraft,
@@ -48,12 +51,19 @@ export function WelcomeScreen({
           <RecordingStatus
             isListening={isListening}
             isProcessing={isProcessing}
-            interimTranscript=""
-            error={error}
+            interimTranscript={interimTranscript}
+            error={
+              error ||
+              (!isSpeechSupported
+                ? 'మీ బ్రౌజర్లో వాయిస్ సపోర్ట్ అందుబాటులో లేదు. దయచేసి టైప్ చేసి పంపండి.'
+                : null)
+            }
+            onRetry={isSpeechSupported && error ? onRetryMic : undefined}
           />
 
           <SpokenDraftVerifier
             draftText={draftText}
+            interimTranscript={interimTranscript}
             isListening={isListening}
             isProcessing={isProcessing}
             isVerifyingAudio={isVerifyingAudio}

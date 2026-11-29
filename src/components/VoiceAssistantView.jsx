@@ -20,6 +20,7 @@ export function VoiceAssistantView({
   slangLabel,
   isListening,
   isProcessing,
+  interimTranscript,
   draftText,
   micError,
   isSpeechSupported,
@@ -28,6 +29,7 @@ export function VoiceAssistantView({
   ttsNotice,
   isSavedToNotes,
   onToggleMic,
+  onRetryMic,
   onChangeDraft,
   onClearDraft,
   onConfirmSendDraft,
@@ -44,11 +46,14 @@ export function VoiceAssistantView({
       <WelcomeScreen
         isListening={isListening}
         isProcessing={isProcessing}
+        interimTranscript={interimTranscript}
         draftText={draftText}
         error={micError}
+        isSpeechSupported={isSpeechSupported}
         isVerifyingAudio={speakingMessageId === verifyAudioId}
         isLoadingVerifyAudio={loadingMessageId === verifyAudioId}
         onToggleMic={onToggleMic}
+        onRetryMic={onRetryMic}
         onChangeDraft={onChangeDraft}
         onVerifyDraftAudio={() => onToggleSpeak(verifyAudioId, draftText)}
         onClearDraft={onClearDraft}
@@ -219,12 +224,19 @@ export function VoiceAssistantView({
               <RecordingStatus
                 isListening={isListening}
                 isProcessing={isProcessing}
-                interimTranscript=""
-                error={micError}
+                interimTranscript={interimTranscript}
+                error={
+                  micError ||
+                  (!isSpeechSupported
+                    ? 'మీ బ్రౌజర్లో వాయిస్ సపోర్ట్ అందుబాటులో లేదు. దయచేసి టైప్ చేసి పంపండి.'
+                    : null)
+                }
+                onRetry={isSpeechSupported && micError ? onRetryMic : undefined}
               />
 
               <SpokenDraftVerifier
                 draftText={draftText}
+                interimTranscript={interimTranscript}
                 isListening={isListening}
                 isProcessing={isProcessing}
                 isVerifyingAudio={speakingMessageId === verifyAudioId}

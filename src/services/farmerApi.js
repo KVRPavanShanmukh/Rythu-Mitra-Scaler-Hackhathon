@@ -1,4 +1,41 @@
+const FARMERS_CACHE_KEY = 'rythu_mitra_farmers_cache_v1';
 const ACTIVE_FARMER_ID_KEY = 'rythu_mitra_active_id_v1';
+
+function readFarmersCache() {
+  try {
+    const raw = localStorage.getItem(FARMERS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeFarmersCache(farmersMap) {
+  try {
+    localStorage.setItem(FARMERS_CACHE_KEY, JSON.stringify(farmersMap));
+  } catch {
+    // Ignore browser cache quota errors
+  }
+}
+
+function isValidFarmerId(id) {
+  return typeof id === 'string' && /^\d{5,6}$/.test(id.trim());
+}
+
+function generateUniqueFarmerId(existingFarmers) {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const useSixDigits = attempt % 2 === 1;
+    const min = useSixDigits ? 100000 : 10000;
+    const max = useSixDigits ? 999999 : 99999;
+    const candidate = String(Math.floor(min + Math.random() * (max - min + 1)));
+    if (!existingFarmers[candidate]) {
+      return candidate;
+    }
+  }
+  throw new Error('ప్రత్యేక ఐడీ తయారు చేయలేకపోయాము.');
+}
 
 export function getSavedFarmerId() {
   try {
@@ -21,39 +58,92 @@ export function setSavedFarmerId(id) {
   }
 }
 
+/**
+ * Registers a farmer purely in browser cache (`localStorage`).
+ * If a requested custom 5-6 digit ID is already assigned to another farmer,
+ * automatically generates and assigns a new unique random 5-6 digit ID instead.
+ */
 export async function registerFarmer({ customId = '' } = {}) {
-  const response = await fetch('/api/farmer/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ customId: customId.trim() }),
-  });
+  const farmersMap = readFarmersCache();
+  const requestedId = typeof customId === 'string' ? customId.trim() : '';
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data?.error || 'ఐడీ నమోదు చేయలేకపోయాము.');
+  let farmerId = '';
+  let reassignedFrom = null;
+
+  if (requestedId) {
+    if (!isValidFarmerId(requestedId)) {
+      throw new Error('దయచేసి 5 లేదా 6 అంకెల ఐడీ మాత్రమే ఇవ్వండి.');
+    }
+
+    if (farmersMap[requestedId]) {
+      farmerId = generateUniqueFarmerId(farmersMap);
+      reassignedFrom = requestedId;
+    } else {
+      farmerId = requestedId;
+    }
+  } else {
+    farmerId = generateUniqueFarmerId(farmersMap);
   }
-  return data.farmer;
+
+  const now = new Date().toISOString();
+  const newFarmer = {
+    id: farmerId,
+    stateId: '',
+    stateLabel: '',
+    slangId: '',
+    slangLabel: '',
+    history: [],
+    notes: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  farmersMap[farmerId] = newFarmer;
+  writeFarmersCache(farmersMap);
+
+  return { farmer: newFarmer, reassignedFrom };
 }
 
 export async function fetchFarmerById(farmerId) {
-  const response = await fetch(`/api/farmer/${encodeURIComponent(farmerId)}`);
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data?.error || 'రైతు ఐడీ కనిపించలేదు.');
+  const cleanId = (farmerId || '').trim();
+  const farmersMap = readFarmersCache();
+  const found = farmersMap[cleanId];
+  if (!found) {
+    throw new Error(
+      'ఈ ఐడీతో ఖాతా కనిపించలేదు. దయచేసి ఐడీని సరిచూడండి లేదా కొత్త ఐడీ తీసుకోండి.'
+    );
   }
-  return data.farmer;
+  return found;
 }
 
 export async function updateFarmerProfile(farmerId, updates) {
-  const response = await fetch(`/api/farmer/${encodeURIComponent(farmerId)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates),
-  });
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data?.error || 'వివరాలు సేవ్ చేయలేకపోయాము.');
+  const cleanId = (farmerId || '').trim();
+  const farmersMap = readFarmersCache();
+  const existing = farmersMap[cleanId];
+  if (!existing) {
+    throw new Error('రైతు ఐడీ కనిపించలేదు.');
   }
-  return data.farmer;
+
+  const updated = {
+    ...existing,
+    ...(typeof updates.stateId === 'string' ? { stateId: updates.stateId } : {}),
+    ...(typeof updates.stateLabel === 'string'
+      ? { stateLabel: updates.stateLabel }
+      : {}),
+    ...(typeof updates.slangId === 'string' ? { slangId: updates.slangId } : {}),
+    ...(typeof updates.slangLabel === 'string'
+      ? { slangLabel: updates.slangLabel }
+      : {}),
+    ...(Array.isArray(updates.history)
+      ? { history: updates.history.slice(0, 60) }
+      : {}),
+    ...(Array.isArray(updates.notes)
+      ? { notes: updates.notes.slice(0, 120) }
+      : {}),
+    updatedAt: new Date().toISOString(),
+  };
+
+  farmersMap[cleanId] = updated;
+  writeFarmersCache(farmersMap);
+  return updated;
 }
