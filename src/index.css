@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Noto Sans Telugu", "Inter", system-ui, -apple-system, sans-serif;
+  --color-agri-bg: #f4f9f4;
+  --color-agri-surface: #ffffff;
+  --color-agri-primary: #1b7a3e;
+  --color-agri-primary-dark: #145e2f;
+  --color-agri-primary-light: #e7f5ec;
+  --color-agri-border: #d7e8da;
+  --color-agri-text: #13301e;
+  --color-agri-muted: #4b6855;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    line-height: 1.6;
+  }
+}
+
+@keyframes mic-ripple {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.animate-mic-ripple {
+  animation: mic-ripple 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-mic-ripple-delayed {
+  animation: mic-ripple 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.7s infinite;
+}
