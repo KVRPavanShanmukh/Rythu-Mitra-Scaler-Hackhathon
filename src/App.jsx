@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Sprout } from 'lucide-react';
+import { FlaskConical, Loader2, Sprout } from 'lucide-react';
 import { FarmerSetupScreen } from './components/FarmerSetupScreen';
 import { Header } from './components/Header';
 import { HistoryView } from './components/HistoryView';
 import { ModeNavigation } from './components/ModeNavigation';
 import { NotesView } from './components/NotesView';
 import { VoiceAssistantView } from './components/VoiceAssistantView';
+import { VoiceTestingView } from './components/VoiceTestingView';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import { useTextToSpeech } from './hooks/useTextToSpeech';
 import { getAgriculturalAdviceWithMeta } from './services/agriAssistant';
@@ -38,9 +39,18 @@ function createId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function isVoiceTestUrl() {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+  return (
+    window.location.hash === '#/voice-test' ||
+    new URLSearchParams(window.location.search).get('voice-test') === '1'
+  );
+}
+
 export function App() {
   const initialLangPrefs = useMemo(() => loadLanguagePreferences(), []);
 
+  const [showVoiceTest, setShowVoiceTest] = useState(isVoiceTestUrl);
   const [languageId, setLanguageId] = useState(initialLangPrefs.languageId);
   const [regionId, setRegionId] = useState(initialLangPrefs.regionId);
   const [locationPermission, setLocationPermission] = useState(
@@ -688,12 +698,51 @@ export function App() {
   );
 
   useEffect(() => {
+    if (!import.meta.env.DEV || typeof window === 'undefined') return undefined;
+    const onHashChange = () => setShowVoiceTest(isVoiceTestUrl());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (responseTimerRef.current) {
         clearTimeout(responseTimerRef.current);
       }
     };
   }, []);
+
+  const openDevVoiceTest = useCallback(() => {
+    if (!import.meta.env.DEV) return;
+    stopListening();
+    stopSpeaking();
+    if (typeof window !== 'undefined') {
+      window.location.hash = '#/voice-test';
+    }
+    setShowVoiceTest(true);
+  }, [stopListening, stopSpeaking]);
+
+  const closeDevVoiceTest = useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#/voice-test') {
+      window.location.hash = '';
+    }
+    setShowVoiceTest(false);
+  }, []);
+
+  const devVoiceTestPill = import.meta.env.DEV ? (
+    <button
+      type="button"
+      onClick={openDevVoiceTest}
+      className="fixed right-4 bottom-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B] bg-[#FFFBEB] px-3.5 py-2 text-xs font-bold text-[#92400E] shadow-md transition hover:bg-[#FEF3C7]"
+    >
+      <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
+      <span>Voice Test (DEV)</span>
+    </button>
+  ) : null;
+
+  if (import.meta.env.DEV && showVoiceTest) {
+    return <VoiceTestingView onBack={closeDevVoiceTest} />;
+  }
 
   if (isBootstrapping) {
     return (
@@ -711,25 +760,28 @@ export function App() {
 
   if (setupStep !== 'ready') {
     return (
-      <FarmerSetupScreen
-        languageId={languageId}
-        farmer={farmer}
-        step={setupStep}
-        isBusy={isSetupBusy}
-        error={setupError}
-        reassignedFromId={reassignedFromId}
-        onSelectLanguage={handleSelectLanguage}
-        onRequestLocationSuggestion={handleRequestLocationSuggestion}
-        isLocating={isLocating}
-        locationSuggestion={locationSuggestion}
-        locationPermission={locationPermission}
-        onAcceptSuggestedLanguage={handleAcceptSuggestedLanguage}
-        onDismissSuggestion={handleDismissSuggestion}
-        onRegisterRandom={handleRegisterRandom}
-        onRegisterCustom={handleRegisterCustom}
-        onLookupExisting={handleLookupExisting}
-        onSelectRegion={handleSelectRegion}
-      />
+      <>
+        <FarmerSetupScreen
+          languageId={languageId}
+          farmer={farmer}
+          step={setupStep}
+          isBusy={isSetupBusy}
+          error={setupError}
+          reassignedFromId={reassignedFromId}
+          onSelectLanguage={handleSelectLanguage}
+          onRequestLocationSuggestion={handleRequestLocationSuggestion}
+          isLocating={isLocating}
+          locationSuggestion={locationSuggestion}
+          locationPermission={locationPermission}
+          onAcceptSuggestedLanguage={handleAcceptSuggestedLanguage}
+          onDismissSuggestion={handleDismissSuggestion}
+          onRegisterRandom={handleRegisterRandom}
+          onRegisterCustom={handleRegisterCustom}
+          onLookupExisting={handleLookupExisting}
+          onSelectRegion={handleSelectRegion}
+        />
+        {devVoiceTestPill}
+      </>
     );
   }
 
@@ -839,6 +891,7 @@ export function App() {
           />
         )}
       </main>
+      {devVoiceTestPill}
     </div>
   );
 }

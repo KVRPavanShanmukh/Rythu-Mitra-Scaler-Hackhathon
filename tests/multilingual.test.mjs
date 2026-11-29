@@ -495,3 +495,124 @@ test('Deployment check: Vercel api/tts.js handler handles POST & validation prop
   clearLanguagePreferences();
   assert.equal(loadLanguagePreferences().languageId, 'en');
 });
+
+test('Voice Testing Screen: 5 exact cards, neural-only playback, immediate stop, no browser TTS', async () => {
+  const { VOICE_TEST_SAMPLES, createNeuralOnlyTestPlayer } = await import(
+    '../src/services/tts/voiceTestSamples.js'
+  );
+
+  assert.equal(VOICE_TEST_SAMPLES.length, 5);
+  assert.deepEqual(
+    VOICE_TEST_SAMPLES.map((s) => ({
+      lang: s.languageId,
+      speaker: s.speakerName,
+      gender: s.gender,
+      voiceId: s.voiceId,
+    })),
+    [
+      {
+        lang: 'en',
+        speaker: 'Neerja',
+        gender: 'Female',
+        voiceId: 'en-IN-NeerjaExpressiveNeural',
+      },
+      {
+        lang: 'te',
+        speaker: 'Shruti',
+        gender: 'Female',
+        voiceId: 'te-IN-ShrutiNeural',
+      },
+      {
+        lang: 'ta',
+        speaker: 'Pallavi',
+        gender: 'Female',
+        voiceId: 'ta-IN-PallaviNeural',
+      },
+      {
+        lang: 'kn',
+        speaker: 'Gagan',
+        gender: 'Male',
+        voiceId: 'kn-IN-GaganNeural',
+      },
+      {
+        lang: 'ml',
+        speaker: 'Midhun',
+        gender: 'Male',
+        voiceId: 'ml-IN-MidhunNeural',
+      },
+    ]
+  );
+
+  // Confirm no browser speechSynthesis reference exists in voiceTestSamples or VoiceTestingView
+  const samplesSrc = readFileSync(
+    join(process.cwd(), 'src/services/tts/voiceTestSamples.js'),
+    'utf8'
+  );
+  const viewSrc = readFileSync(
+    join(process.cwd(), 'src/components/VoiceTestingView.jsx'),
+    'utf8'
+  );
+  assert.equal(samplesSrc.includes('browserTtsProvider'), false);
+  assert.equal(viewSrc.includes('browserTtsProvider'), false);
+  assert.equal(viewSrc.includes('speechSynthesis'), false);
+
+  // Mock URL.createObjectURL/revokeObjectURL + Audio + neuralProvider
+  const originalCreateObjUrl = URL.createObjectURL;
+  const originalRevokeObjUrl = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:mock-audio';
+  URL.revokeObjectURL = () => {};
+
+  const pausedAudios = [];
+  let abortCalls = 0;
+  const states = [];
+
+  try {
+    const fakeNeural = {
+      async fetchAudioBlob(segment, lang) {
+        if (lang === 'ta') {
+          throw new Error('Neural TTS HTTP 500');
+        }
+        return new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' });
+      },
+      prefetch() {},
+      abortAll() {
+        abortCalls += 1;
+      },
+    };
+
+    const player = createNeuralOnlyTestPlayer({
+      neuralProvider: fakeNeural,
+      createAudio: () => {
+        const audio = {
+          onended: null,
+          onerror: null,
+          src: 'blob:mock',
+          pause() {
+            pausedAudios.push(audio);
+          },
+          async play() {},
+        };
+        return audio;
+      },
+      onStateChange: (s) => states.push(s),
+    });
+
+    await player.playSample(VOICE_TEST_SAMPLES[0]); // en
+    await player.playSample(VOICE_TEST_SAMPLES[3]); // kn (must stop en first)
+    assert.ok(pausedAudios.length >= 1);
+    assert.ok(abortCalls >= 2);
+
+    player.stop();
+    const lastState = states[states.length - 1];
+    assert.equal(lastState.playingId, null);
+    assert.equal(lastState.loadingId, null);
+
+    // On failure, reports error instead of browser fallback
+    await player.playSample(VOICE_TEST_SAMPLES[2]); // ta triggers error
+    const errState = states.find((s) => s.errorById?.['voice-test-ta']);
+    assert.match(errState.errorById['voice-test-ta'], /Neural TTS HTTP 500/);
+  } finally {
+    URL.createObjectURL = originalCreateObjUrl;
+    URL.revokeObjectURL = originalRevokeObjUrl;
+  }
+});
