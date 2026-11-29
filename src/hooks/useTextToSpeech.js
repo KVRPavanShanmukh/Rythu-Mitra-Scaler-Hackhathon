@@ -1,37 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { prepareTeluguSpeechText } from '../utils/teluguSpeech';
 
-/**
- * Normalizes Telugu text so browser speech synthesis pronounces bullets,
- * abbreviations, and punctuation naturally without skipping or stalling.
- */
-export function prepareTeluguSpeechText(rawText) {
-  if (!rawText) return '';
-
-  return rawText
-    .replace(/మి\.లీ\.?/g, 'మిల్లీ లీటర్ల')
-    .replace(/గ్రా\.?/g, 'గ్రాముల')
-    .replace(/కి\.మీ\.?/g, 'కిలోమీటర్ల')
-    .replace(/ఉదా\s*:/g, 'ఉదాహరణకు,')
-    .replace(/\(?\s*RSK\s*\)?/gi, 'ఆర్ ఎస్ కే')
-    .replace(/^\s*1\.\s*/gm, 'మొదటిది, ')
-    .replace(/^\s*2\.\s*/gm, 'రెండవది, ')
-    .replace(/^\s*3\.\s*/gm, 'మూడవది, ')
-    .replace(/^\s*4\.\s*/gm, 'నాల్గవది, ')
-    .replace(/^\s*5\.\s*/gm, 'ఐదవది, ')
-    .replace(/[()]/g, ', ')
-    .replace(/\//g, ' లేదా ')
-    .replace(/:/g, ',')
-    .replace(/—|–/g, ', ')
-    .replace(/\s*,\s*/g, ', ')
-    .replace(/,{2,}/g, ',')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
-}
-
-/**
- * Splits Telugu text into short sentence chunks (< 140 chars) so Chrome/Edge
- * Web Speech Synthesis never hits the ~15-second utterance cutoff bug.
- */
 export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
   const prepared = prepareTeluguSpeechText(text);
   const lines = prepared
@@ -42,7 +11,6 @@ export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
   const chunks = [];
 
   for (const line of lines) {
-    // Split at sentence enders while keeping decimal numbers (e.g. 2.5) intact
     const sentences = line
       .split(/(?<!\d)[।.?!](?!\d)\s*/)
       .map((s) => s.trim())
@@ -54,7 +22,6 @@ export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
         continue;
       }
 
-      // Split overly long sentences at commas or spaces
       const parts = sentence.split(/,\s*/);
       let buffer = '';
 
@@ -64,28 +31,11 @@ export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
           buffer = candidate;
         } else {
           if (buffer) chunks.push(buffer);
-          if (part.length <= maxChunkLength) {
-            buffer = part;
-          } else {
-            const words = part.split(/\s+/);
-            let wordBuffer = '';
-            for (const word of words) {
-              const nextWordBuffer = wordBuffer ? `${wordBuffer} ${word}` : word;
-              if (nextWordBuffer.length <= maxChunkLength) {
-                wordBuffer = nextWordBuffer;
-              } else {
-                if (wordBuffer) chunks.push(wordBuffer);
-                wordBuffer = word;
-              }
-            }
-            buffer = wordBuffer;
-          }
+          buffer = part;
         }
       }
 
-      if (buffer) {
-        chunks.push(buffer);
-      }
+      if (buffer) chunks.push(buffer);
     }
   }
 
@@ -94,13 +44,10 @@ export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
 
 function selectBestTeluguVoice(voices) {
   if (!voices || voices.length === 0) return null;
-
   const teluguVoices = voices.filter((v) =>
     v.lang.toLowerCase().startsWith('te')
   );
   if (teluguVoices.length === 0) return null;
-
-  // Prefer natural/Google/online Telugu voices for clearest pronunciation
   const preferred = teluguVoices.find((v) =>
     /(natural|google|online|shruti|mohan)/i.test(v.name)
   );
@@ -108,86 +55,80 @@ function selectBestTeluguVoice(voices) {
 }
 
 /**
- * Hook wrapping Web Speech Synthesis with sequential chunk playback,
- * GC-safe utterance references, and async voice loading for full Telugu readout.
+ * Plays natural Telugu neural audio via `/api/tts` (te-IN-ShrutiNeural MP3),
+ * with seamless client-side Blob caching and Web Speech Synthesis fallback.
  */
 export function useTextToSpeech() {
-  const isSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const hasSpeechSynthesis =
+    typeof window !== 'undefined' && 'speechSynthesis' in window;
+
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
+  const [loadingMessageId, setLoadingMessageId] = useState(null);
   const [ttsNotice, setTtsNotice] = useState(null);
-  const [voices, setVoices] = useState([]);
 
-  const activeUtteranceRef = useRef(null);
-  const startTimerRef = useRef(null);
+  const audioRef = useRef(null);
+  const activeObjectUrlRef = useRef(null);
+  const blobCacheRef = useRef(new Map());
+  const abortControllerRef = useRef(null);
   const sessionCounterRef = useRef(0);
+  const activeUtteranceRef = useRef(null);
 
-  useEffect(() => {
-    if (!isSupported) return undefined;
-
-    const loadVoices = () => {
-      const available = window.speechSynthesis.getVoices();
-      if (available && available.length > 0) {
-        setVoices(available);
-      }
-    };
-
-    loadVoices();
-    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
-
-    return () => {
-      window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-    };
-  }, [isSupported]);
+  const cleanupCurrentAudio = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    if (activeObjectUrlRef.current) {
+      URL.revokeObjectURL(activeObjectUrlRef.current);
+      activeObjectUrlRef.current = null;
+    }
+    activeUtteranceRef.current = null;
+    if (hasSpeechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+  }, [hasSpeechSynthesis]);
 
   const stop = useCallback(() => {
     sessionCounterRef.current += 1;
-    if (startTimerRef.current) {
-      clearTimeout(startTimerRef.current);
-      startTimerRef.current = null;
-    }
-    activeUtteranceRef.current = null;
-    if (isSupported) {
-      window.speechSynthesis.cancel();
-    }
+    cleanupCurrentAudio();
+    setLoadingMessageId(null);
     setSpeakingMessageId(null);
-  }, [isSupported]);
+  }, [cleanupCurrentAudio]);
 
-  const speak = useCallback(
-    (messageId, text) => {
-      if (!text) return;
-
-      if (speakingMessageId === messageId) {
-        stop();
-        return;
-      }
-
-      stop();
-      setTtsNotice(null);
-
-      if (!isSupported) {
-        setTtsNotice('ఈ బ్రౌజర్‌లో వాయిస్ ప్లేబ్యాక్ అందుబాటులో లేదు.');
+  const speakWithBrowserFallback = useCallback(
+    (messageId, text, currentSession) => {
+      if (!hasSpeechSynthesis) {
+        setTtsNotice('వాయిస్ ప్లేబ్యాక్ ప్రస్తుతం అందుబాటులో లేదు.');
+        setSpeakingMessageId(null);
         return;
       }
 
       const chunks = splitIntoSpeechChunks(text);
-      if (chunks.length === 0) return;
+      if (chunks.length === 0) {
+        setSpeakingMessageId(null);
+        return;
+      }
 
-      const currentSession = sessionCounterRef.current;
-      const latestVoices = window.speechSynthesis.getVoices();
-      const resolvedVoices = latestVoices.length > 0 ? latestVoices : voices;
-      const chosenVoice = selectBestTeluguVoice(resolvedVoices);
+      const voices = window.speechSynthesis.getVoices();
+      const chosenVoice = selectBestTeluguVoice(voices);
 
-      if (resolvedVoices.length > 0 && !chosenVoice) {
+      if (voices.length > 0 && !chosenVoice) {
         setTtsNotice(
-          'ఈ బ్రౌజర్‌లో తెలుగు వాయిస్ లేదు. స్పష్టమైన తెలుగు మాట కోసం Microsoft Edge లేదా Android Chrome వాడండి.'
+          'ఇంటర్నెట్ కనెక్షన్ లేకపోవడం వల్ల స్థానిక వాయిస్ వాడుతున్నాము; ఈ బ్రౌజర్‌లో తెలుగు వాయిస్ లేదు.'
         );
       }
 
       setSpeakingMessageId(messageId);
 
-      const speakChunkAtIndex = (index) => {
+      const speakChunk = (index) => {
         if (sessionCounterRef.current !== currentSession) return;
-
         if (index >= chunks.length) {
           activeUtteranceRef.current = null;
           setSpeakingMessageId(null);
@@ -197,58 +138,126 @@ export function useTextToSpeech() {
         const utterance = new SpeechSynthesisUtterance(chunks[index]);
         utterance.lang = chosenVoice?.lang || 'te-IN';
         utterance.rate = 0.94;
-        utterance.pitch = 1.0;
-
-        if (chosenVoice) {
-          utterance.voice = chosenVoice;
-        }
+        if (chosenVoice) utterance.voice = chosenVoice;
 
         utterance.onend = () => {
           if (sessionCounterRef.current !== currentSession) return;
-          speakChunkAtIndex(index + 1);
+          speakChunk(index + 1);
         };
-
-        utterance.onerror = (event) => {
+        utterance.onerror = () => {
           if (sessionCounterRef.current !== currentSession) return;
-          if (event.error !== 'interrupted' && event.error !== 'canceled') {
-            setTtsNotice(
-              'తెలుగు వాయిస్ స్పష్టంగా వినిపించడానికి Chrome లేదా Edge బ్రౌజర్ వాడండి.'
-            );
-          }
           activeUtteranceRef.current = null;
           setSpeakingMessageId(null);
         };
 
-        // Keep strong ref so Chrome does not garbage-collect the utterance mid-speech
         activeUtteranceRef.current = utterance;
         window.speechSynthesis.speak(utterance);
       };
 
-      // Small delay after cancel() prevents Chrome/Windows from dropping the first chunk
-      startTimerRef.current = setTimeout(() => {
-        startTimerRef.current = null;
-        speakChunkAtIndex(0);
-      }, 60);
+      setTimeout(() => speakChunk(0), 60);
     },
-    [isSupported, speakingMessageId, stop, voices]
+    [hasSpeechSynthesis]
+  );
+
+  const speak = useCallback(
+    async (messageId, text, { autoTriggered = false } = {}) => {
+      if (!text) return;
+
+      if (!autoTriggered && (speakingMessageId === messageId || loadingMessageId === messageId)) {
+        stop();
+        return;
+      }
+
+      stop();
+      setTtsNotice(null);
+
+      const currentSession = sessionCounterRef.current;
+
+      try {
+        let blob = blobCacheRef.current.get(text);
+
+        if (!blob) {
+          setLoadingMessageId(messageId);
+          const controller = new AbortController();
+          abortControllerRef.current = controller;
+
+          const response = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text }),
+            signal: controller.signal,
+          });
+
+          if (!response.ok) {
+            throw new Error(`TTS HTTP ${response.status}`);
+          }
+
+          blob = await response.blob();
+          if (blobCacheRef.current.size >= 30) {
+            const firstKey = blobCacheRef.current.keys().next().value;
+            blobCacheRef.current.delete(firstKey);
+          }
+          blobCacheRef.current.set(text, blob);
+        }
+
+        if (sessionCounterRef.current !== currentSession) return;
+
+        setLoadingMessageId(null);
+        const objectUrl = URL.createObjectURL(blob);
+        activeObjectUrlRef.current = objectUrl;
+
+        const audio = new Audio(objectUrl);
+        audioRef.current = audio;
+
+        audio.onended = () => {
+          if (sessionCounterRef.current !== currentSession) return;
+          cleanupCurrentAudio();
+          setSpeakingMessageId(null);
+        };
+
+        audio.onerror = () => {
+          if (sessionCounterRef.current !== currentSession) return;
+          cleanupCurrentAudio();
+          speakWithBrowserFallback(messageId, text, currentSession);
+        };
+
+        setSpeakingMessageId(messageId);
+        await audio.play();
+      } catch (err) {
+        if (err?.name === 'AbortError' || sessionCounterRef.current !== currentSession) {
+          return;
+        }
+        setLoadingMessageId(null);
+
+        if (err?.name === 'NotAllowedError') {
+          // Browser blocked automatic playback; keep the Listen button ready for one tap
+          cleanupCurrentAudio();
+          setSpeakingMessageId(null);
+          return;
+        }
+
+        speakWithBrowserFallback(messageId, text, currentSession);
+      }
+    },
+    [
+      cleanupCurrentAudio,
+      loadingMessageId,
+      speakWithBrowserFallback,
+      speakingMessageId,
+      stop,
+    ]
   );
 
   useEffect(() => {
     return () => {
       sessionCounterRef.current += 1;
-      if (startTimerRef.current) {
-        clearTimeout(startTimerRef.current);
-      }
-      activeUtteranceRef.current = null;
-      if (isSupported) {
-        window.speechSynthesis.cancel();
-      }
+      cleanupCurrentAudio();
     };
-  }, [isSupported]);
+  }, [cleanupCurrentAudio]);
 
   return {
-    isSupported,
     speakingMessageId,
+    loadingMessageId,
     ttsNotice,
     speak,
     stop,

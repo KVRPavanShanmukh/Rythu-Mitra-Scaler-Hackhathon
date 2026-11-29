@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
- * Hook wrapping the browser Web Speech API (SpeechRecognition) configured for Telugu (te-IN).
+ * Hook wrapping Web Speech API (`te-IN`) with continuous live transcription.
+ * Never auto-submits on speech end — callers inspect/verify `transcript`
+ * and trigger submission manually.
  */
 export function useSpeechRecognition() {
   const SpeechRecognitionAPI =
@@ -12,12 +14,12 @@ export function useSpeechRecognition() {
   const isSupported = Boolean(SpeechRecognitionAPI);
 
   const [isListening, setIsListening] = useState(false);
-  const [interimTranscript, setInterimTranscript] = useState('');
+  const [transcript, setTranscript] = useState('');
   const [error, setError] = useState(null);
 
   const recognitionRef = useRef(null);
-  const onResultCallbackRef = useRef(null);
-  const finalTranscriptRef = useRef('');
+  const baseTextRef = useRef('');
+  const finalizedRef = useRef('');
   const latestTranscriptRef = useRef('');
 
   const stopListening = useCallback(() => {
@@ -31,24 +33,39 @@ export function useSpeechRecognition() {
     setIsListening(false);
   }, []);
 
+  const resetTranscript = useCallback(() => {
+    baseTextRef.current = '';
+    finalizedRef.current = '';
+    latestTranscriptRef.current = '';
+    setTranscript('');
+  }, []);
+
   const startListening = useCallback(
-    (onFinalResult) => {
+    (seedText = '') => {
       if (!SpeechRecognitionAPI) {
         setError('ఈ బ్రౌజర్‌లో వాయిస్ గుర్తింపు అందుబాటులో లేదు. దయచేసి టైప్ చేయండి.');
         return false;
       }
 
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // Ignore prior abort error
+        }
+      }
+
       setError(null);
-      setInterimTranscript('');
-      finalTranscriptRef.current = '';
-      latestTranscriptRef.current = '';
-      onResultCallbackRef.current = onFinalResult;
+      baseTextRef.current = (seedText || '').trim();
+      finalizedRef.current = '';
+      latestTranscriptRef.current = baseTextRef.current;
+      setTranscript(baseTextRef.current);
 
       try {
         const recognition = new SpeechRecognitionAPI();
         recognition.lang = 'te-IN';
         recognition.interimResults = true;
-        recognition.continuous = false;
+        recognition.continuous = true;
         recognition.maxAlternatives = 1;
 
         recognition.onstart = () => {
@@ -56,25 +73,31 @@ export function useSpeechRecognition() {
         };
 
         recognition.onresult = (event) => {
-          let interim = '';
-          let finalText = '';
+          let finalJoined = '';
+          let interimJoined = '';
 
-          for (let i = event.resultIndex; i < event.results.length; i += 1) {
-            const transcript = event.results[i][0].transcript;
+          for (let i = 0; i < event.results.length; i += 1) {
+            const segment = event.results[i][0].transcript;
             if (event.results[i].isFinal) {
-              finalText += transcript;
+              finalJoined += `${segment} `;
             } else {
-              interim += transcript;
+              interimJoined += segment;
             }
           }
 
-          if (finalText) {
-            finalTranscriptRef.current = `${finalTranscriptRef.current} ${finalText}`.trim();
-          }
+          finalizedRef.current = finalJoined.trim();
+          const combined = [
+            baseTextRef.current,
+            finalizedRef.current,
+            interimJoined.trim(),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
 
-          const combined = `${finalTranscriptRef.current} ${interim}`.trim();
           latestTranscriptRef.current = combined;
-          setInterimTranscript(combined);
+          setTranscript(combined);
         };
 
         recognition.onerror = (event) => {
@@ -90,15 +113,16 @@ export function useSpeechRecognition() {
 
         recognition.onend = () => {
           setIsListening(false);
-          const completedText = (
-            finalTranscriptRef.current || latestTranscriptRef.current
-          ).trim();
-          setInterimTranscript('');
-          if (completedText && onResultCallbackRef.current) {
-            onResultCallbackRef.current(completedText);
+          const settled = [baseTextRef.current, finalizedRef.current]
+            .filter(Boolean)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+          const bestText = latestTranscriptRef.current || settled;
+          if (bestText) {
+            setTranscript(bestText);
           }
-          finalTranscriptRef.current = '';
-          latestTranscriptRef.current = '';
         };
 
         recognitionRef.current = recognition;
@@ -128,9 +152,11 @@ export function useSpeechRecognition() {
   return {
     isSupported,
     isListening,
-    interimTranscript,
+    transcript,
+    setTranscript,
     error,
     clearError: () => setError(null),
+    resetTranscript,
     startListening,
     stopListening,
   };

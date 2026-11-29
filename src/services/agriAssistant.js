@@ -1,3 +1,5 @@
+import { formatTextInSlang } from '../utils/teluguSlang.js';
+
 /**
  * Telugu Agricultural Assistant Engine for Andhra Pradesh Farmers.
  * Combines weighted crop + symptom matching, spoken-Telugu dialect synonyms,
@@ -472,15 +474,68 @@ function findBestProfile(text, profiles) {
   return best;
 }
 
+const SYMPTOM_VISUAL_QUERIES = {
+  yellowing: 'ఆకులు పసుపు రంగు నివారణ',
+  'curl-thrips': 'ఆకు ముడత తామర పురుగు నివారణ జిగురు అట్టలు',
+  'hopper-sucking': 'దోమ పోటు రసం పీల్చే పురుగుల నివారణ',
+  'borer-worm': 'పురుగు నివారణ లింగాకర్షక బుట్టలు వేప నూనె',
+  'spots-blight': 'ఆకు మచ్చ తెగులు నివారణ',
+  'wilt-rot': 'వాడు తెగులు వేరు కుళ్ళు నివారణ',
+  'flower-drop': 'పూత పిందె రాలడం నివారణ',
+  'water-fertilizer': 'నీరు ఎరువుల యాజమాన్యం',
+};
+
+function buildVisualReferenceLinks(matchedCrop, matchedSymptom) {
+  const cropName = matchedCrop?.label || 'పంట';
+  const symptomQuery = matchedSymptom
+    ? SYMPTOM_VISUAL_QUERIES[matchedSymptom.id]
+    : 'పంట సస్యరక్షణ వేప నూనె';
+
+  const searchQuery = encodeURIComponent(`${cropName} ${symptomQuery} తెలుగు`);
+  const trapQuery = encodeURIComponent(
+    `${cropName} వేప నూనె జిగురు అట్టలు ఎలా వాడాలి తెలుగు`
+  );
+
+  return [
+    {
+      title: `${cropName} సమస్యపై వీడియో చూడండి (YouTube తెలుగు)`,
+      url: `https://www.youtube.com/results?search_query=${searchQuery}`,
+      type: 'video',
+    },
+    {
+      title: 'వేప నూనె / జిగురు అట్టలు వాడే విధానం (YouTube)',
+      url: `https://www.youtube.com/results?search_query=${trapQuery}`,
+      type: 'video',
+    },
+    {
+      title: 'తెలుగు వ్యవసాయ సమాచారం (Vikaspedia)',
+      url: 'https://te.vikaspedia.in/agriculture/crop-production',
+      type: 'guide',
+    },
+  ];
+}
+
 /**
- * Generates contextual Telugu agricultural advice using the current farmer message
- * and recent conversation messages to infer crop or symptom continuity.
+ * Generates contextual Telugu agricultural advice + detected crop label + free visual links.
+ * `voiceText` stays in clear standard Telugu for speech playback, while `text`
+ * adapts to the farmer's selected state/district Telugu slang for display.
  */
-export function getAgriculturalAdvice(farmerMessage, conversationHistory = []) {
+export function getAgriculturalAdviceWithMeta(
+  farmerMessage,
+  conversationHistory = [],
+  slangId = 'coastal'
+) {
   const normalized = (farmerMessage || '').trim().toLowerCase();
 
+  const finalize = (standardText, cropLabel, cropObj, symptomObj) => ({
+    text: formatTextInSlang(standardText, slangId),
+    voiceText: standardText,
+    cropLabel,
+    links: buildVisualReferenceLinks(cropObj, symptomObj),
+  });
+
   if (!normalized) {
-    return DEFAULT_TELUGU_RESPONSE;
+    return finalize(DEFAULT_TELUGU_RESPONSE, 'సాధారణ సలహా', null, null);
   }
 
   let matchedCrop = findBestProfile(normalized, CROP_PROFILES);
@@ -488,13 +543,11 @@ export function getAgriculturalAdvice(farmerMessage, conversationHistory = []) {
 
   // If the farmer mentioned a symptom in this turn but named the crop earlier, recall it
   if (!matchedCrop && matchedSymptom && conversationHistory.length > 0) {
-    const recentFarmerTexts = conversationHistory
-      .filter((msg) => msg.sender === 'farmer')
-      .slice(-3)
-      .reverse();
+    const recentEntries = conversationHistory.slice(-4).reverse();
 
-    for (const prev of recentFarmerTexts) {
-      const prevCrop = findBestProfile((prev.text || '').toLowerCase(), CROP_PROFILES);
+    for (const prev of recentEntries) {
+      const prevQuestion = prev.question || (prev.sender === 'farmer' ? prev.text : '');
+      const prevCrop = findBestProfile((prevQuestion || '').toLowerCase(), CROP_PROFILES);
       if (prevCrop) {
         matchedCrop = prevCrop;
         break;
@@ -502,28 +555,59 @@ export function getAgriculturalAdvice(farmerMessage, conversationHistory = []) {
     }
   }
 
+  const cropLabel = matchedCrop?.label || 'సాధారణ సలహా';
+
   if (matchedCrop && matchedSymptom) {
     const exactKey = `${matchedCrop.id}+${matchedSymptom.id}`;
     if (SPECIFIC_GUIDANCE[exactKey]) {
-      return SPECIFIC_GUIDANCE[exactKey];
+      return finalize(
+        SPECIFIC_GUIDANCE[exactKey],
+        cropLabel,
+        matchedCrop,
+        matchedSymptom
+      );
     }
     if (SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
-      return `${matchedCrop.label} పంటలో మీరు చెప్పిన సమస్యకు తగిన సలహా:\n\n${SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]}`;
+      return finalize(
+        `${matchedCrop.label} పంటలో మీరు చెప్పిన సమస్యకు తగిన సలహా:\n\n${SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]}`,
+        cropLabel,
+        matchedCrop,
+        matchedSymptom
+      );
     }
   }
 
   if (matchedCrop && CROP_ONLY_GUIDANCE[matchedCrop.id]) {
-    return CROP_ONLY_GUIDANCE[matchedCrop.id];
+    return finalize(
+      CROP_ONLY_GUIDANCE[matchedCrop.id],
+      cropLabel,
+      matchedCrop,
+      matchedSymptom
+    );
   }
 
   if (matchedSymptom && SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
-    return SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id];
+    return finalize(
+      SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id],
+      cropLabel,
+      matchedCrop,
+      matchedSymptom
+    );
   }
 
   const isGreeting = GREETING_KEYWORDS.some((kw) => normalized.includes(kw));
   if (isGreeting) {
-    return GREETING_RESPONSE;
+    return finalize(GREETING_RESPONSE, 'రైతు మిత్ర', null, null);
   }
 
-  return DEFAULT_TELUGU_RESPONSE;
+  return finalize(DEFAULT_TELUGU_RESPONSE, cropLabel, matchedCrop, matchedSymptom);
+}
+
+export function getAgriculturalAdvice(
+  farmerMessage,
+  conversationHistory = [],
+  slangId = 'coastal'
+) {
+  return getAgriculturalAdviceWithMeta(farmerMessage, conversationHistory, slangId)
+    .text;
 }

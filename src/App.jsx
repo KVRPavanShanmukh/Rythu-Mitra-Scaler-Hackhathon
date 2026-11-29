@@ -1,41 +1,211 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ConversationArea } from './components/ConversationArea';
-import { FallbackTextInput } from './components/FallbackTextInput';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Sprout } from 'lucide-react';
+import { FarmerSetupScreen } from './components/FarmerSetupScreen';
 import { Header } from './components/Header';
-import { MicButton } from './components/MicButton';
-import { RecordingStatus } from './components/RecordingStatus';
-import { WelcomeScreen } from './components/WelcomeScreen';
+import { HistoryView } from './components/HistoryView';
+import { ModeNavigation } from './components/ModeNavigation';
+import { NotesView } from './components/NotesView';
+import { VoiceAssistantView } from './components/VoiceAssistantView';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import { useTextToSpeech } from './hooks/useTextToSpeech';
-import { getAgriculturalAdvice } from './services/agriAssistant';
+import { getAgriculturalAdviceWithMeta } from './services/agriAssistant';
+import {
+  fetchFarmerById,
+  getSavedFarmerId,
+  registerFarmer,
+  setSavedFarmerId,
+  updateFarmerProfile,
+} from './services/farmerApi';
 
-function createMessageId(prefix) {
+function createId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export function App() {
-  const [messages, setMessages] = useState([]);
+  const [farmer, setFarmer] = useState(null);
+  const [setupStep, setSetupStep] = useState('id'); // 'id' | 'region' | 'ready'
+  const [isBootstrapping, setIsBootstrapping] = useState(true);
+  const [isSetupBusy, setIsSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState(null);
+
+  const [activeTab, setActiveTab] = useState('speak');
+  const [activeExchange, setActiveExchange] = useState(null);
+  const [historyItems, setHistoryItems] = useState([]);
+  const [notes, setNotes] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
+
   const responseTimerRef = useRef(null);
-  const messagesRef = useRef([]);
-  messagesRef.current = messages;
+  const historyRef = useRef(historyItems);
+  historyRef.current = historyItems;
+  const farmerRef = useRef(farmer);
+  farmerRef.current = farmer;
 
   const {
     isSupported: isSpeechSupported,
     isListening,
-    interimTranscript,
+    transcript: draftText,
+    setTranscript: setDraftText,
     error: micError,
     clearError: clearMicError,
+    resetTranscript,
     startListening,
     stopListening,
   } = useSpeechRecognition();
 
   const {
     speakingMessageId,
+    loadingMessageId,
     ttsNotice,
     speak,
     stop: stopSpeaking,
   } = useTextToSpeech();
+
+  // Restore saved 5-6 digit Farmer ID from backend database on load
+  useEffect(() => {
+    let cancelled = false;
+
+    async function bootstrap() {
+      const savedId = getSavedFarmerId();
+      if (!savedId) {
+        if (!cancelled) {
+          setSetupStep('id');
+          setIsBootstrapping(false);
+        }
+        return;
+      }
+
+      try {
+        const loadedFarmer = await fetchFarmerById(savedId);
+        if (cancelled) return;
+        setFarmer(loadedFarmer);
+        setHistoryItems(Array.isArray(loadedFarmer.history) ? loadedFarmer.history : []);
+        setNotes(Array.isArray(loadedFarmer.notes) ? loadedFarmer.notes : []);
+        setSetupStep(loadedFarmer.slangId ? 'ready' : 'region');
+      } catch {
+        if (!cancelled) {
+          setSavedFarmerId('');
+          setSetupStep('id');
+        }
+      } finally {
+        if (!cancelled) {
+          setIsBootstrapping(false);
+        }
+      }
+    }
+
+    bootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const syncToDatabase = useCallback((farmerId, updates) => {
+    if (!farmerId) return;
+    updateFarmerProfile(farmerId, updates).catch(() => {
+      // Keep UI responsive even if temporary network error occurs
+    });
+  }, []);
+
+  const handleRegisterRandom = useCallback(async () => {
+    setSetupError(null);
+    setIsSetupBusy(true);
+    try {
+      const created = await registerFarmer();
+      setSavedFarmerId(created.id);
+      setFarmer(created);
+      setHistoryItems([]);
+      setNotes([]);
+      setActiveExchange(null);
+      setSetupStep('region');
+    } catch (err) {
+      setSetupError(err?.message || 'కొత్త ఐడీ తయారు చేయలేకపోయాము.');
+    } finally {
+      setIsSetupBusy(false);
+    }
+  }, []);
+
+  const handleRegisterCustom = useCallback(async (customId) => {
+    setSetupError(null);
+    setIsSetupBusy(true);
+    try {
+      const created = await registerFarmer({ customId });
+      setSavedFarmerId(created.id);
+      setFarmer(created);
+      setHistoryItems([]);
+      setNotes([]);
+      setActiveExchange(null);
+      setSetupStep('region');
+    } catch (err) {
+      setSetupError(err?.message || 'ఐడీ నమోదు చేయలేకపోయాము.');
+    } finally {
+      setIsSetupBusy(false);
+    }
+  }, []);
+
+  const handleLookupExisting = useCallback(async (existingId) => {
+    setSetupError(null);
+    setIsSetupBusy(true);
+    try {
+      const loaded = await fetchFarmerById(existingId.trim());
+      setSavedFarmerId(loaded.id);
+      setFarmer(loaded);
+      setHistoryItems(Array.isArray(loaded.history) ? loaded.history : []);
+      setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
+      setActiveExchange(null);
+      setSetupStep(loaded.slangId ? 'ready' : 'region');
+    } catch (err) {
+      setSetupError(err?.message || 'ఈ ఐడీతో ఖాతా కనిపించలేదు.');
+    } finally {
+      setIsSetupBusy(false);
+    }
+  }, []);
+
+  const handleSelectRegion = useCallback(
+    async ({ stateId, stateLabel, slangId, slangLabel }) => {
+      if (!farmerRef.current?.id) return;
+      setSetupError(null);
+      setIsSetupBusy(true);
+      try {
+        const updated = await updateFarmerProfile(farmerRef.current.id, {
+          stateId,
+          stateLabel,
+          slangId,
+          slangLabel,
+        });
+        setFarmer(updated);
+        setSetupStep('ready');
+      } catch (err) {
+        setSetupError(err?.message || 'ప్రాంతం వివరాలు సేవ్ చేయలేకపోయాము.');
+      } finally {
+        setIsSetupBusy(false);
+      }
+    },
+    []
+  );
+
+  const handleSwitchFarmer = useCallback(() => {
+    stopListening();
+    stopSpeaking();
+    clearMicError();
+    resetTranscript();
+    setSavedFarmerId('');
+    setFarmer(null);
+    setActiveExchange(null);
+    setHistoryItems([]);
+    setNotes([]);
+    setSetupError(null);
+    setSetupStep('id');
+  }, [clearMicError, resetTranscript, stopListening, stopSpeaking]);
+
+  const savedSourceIds = useMemo(() => {
+    const ids = new Set();
+    for (const note of notes) {
+      if (note.sourceExchangeId) {
+        ids.add(note.sourceExchangeId);
+      }
+    }
+    return ids;
+  }, [notes]);
 
   const handleFarmerMessage = useCallback(
     (farmerText) => {
@@ -44,34 +214,48 @@ export function App() {
 
       stopSpeaking();
       clearMicError();
-
-      const farmerMsg = {
-        id: createMessageId('farmer'),
-        sender: 'farmer',
-        text: cleaned,
-      };
-
-      const historySnapshot = messagesRef.current;
-
-      setMessages((prev) => [...prev, farmerMsg]);
+      setActiveTab('speak');
       setIsProcessing(true);
 
       if (responseTimerRef.current) {
         clearTimeout(responseTimerRef.current);
       }
 
+      const historySnapshot = historyRef.current;
+      const currentFarmer = farmerRef.current;
+      const slangId = currentFarmer?.slangId || 'coastal';
+
       responseTimerRef.current = setTimeout(() => {
-        const advice = getAgriculturalAdvice(cleaned, historySnapshot);
-        const aiMsg = {
-          id: createMessageId('ai'),
-          sender: 'ai',
-          text: advice,
+        const {
+          text: slangDisplayText,
+          voiceText,
+          cropLabel,
+          links,
+        } = getAgriculturalAdviceWithMeta(cleaned, historySnapshot, slangId);
+
+        const exchange = {
+          id: createId('qa'),
+          question: cleaned,
+          answer: slangDisplayText,
+          voiceText,
+          cropLabel,
+          slangId,
+          slangLabel: currentFarmer?.slangLabel || '',
+          links,
+          createdAt: new Date().toISOString(),
         };
-        setMessages((prev) => [...prev, aiMsg]);
+
+        const nextHistory = [exchange, ...historyRef.current];
+        setActiveExchange(exchange);
+        setHistoryItems(nextHistory);
         setIsProcessing(false);
-      }, 450);
+        syncToDatabase(currentFarmer?.id, { history: nextHistory });
+
+        // Spoken voice stays clear standard Telugu as requested
+        speak(exchange.id, exchange.voiceText, { autoTriggered: true });
+      }, 350);
     },
-    [clearMicError, stopSpeaking]
+    [clearMicError, speak, stopSpeaking, syncToDatabase]
   );
 
   const handleToggleMic = useCallback(() => {
@@ -80,14 +264,21 @@ export function App() {
       return;
     }
     stopSpeaking();
-    startListening(handleFarmerMessage);
-  }, [
-    handleFarmerMessage,
-    isListening,
-    startListening,
-    stopListening,
-    stopSpeaking,
-  ]);
+    startListening(draftText);
+  }, [draftText, isListening, startListening, stopListening, stopSpeaking]);
+
+  const handleClearDraft = useCallback(() => {
+    stopSpeaking();
+    clearMicError();
+    resetTranscript();
+  }, [clearMicError, resetTranscript, stopSpeaking]);
+
+  const handleConfirmSendDraft = useCallback(() => {
+    const trimmed = draftText.trim();
+    if (!trimmed) return;
+    resetTranscript();
+    handleFarmerMessage(trimmed);
+  }, [draftText, handleFarmerMessage, resetTranscript]);
 
   const handleNewConversation = useCallback(() => {
     if (responseTimerRef.current) {
@@ -97,9 +288,109 @@ export function App() {
     stopListening();
     stopSpeaking();
     clearMicError();
+    resetTranscript();
     setIsProcessing(false);
-    setMessages([]);
-  }, [clearMicError, stopListening, stopSpeaking]);
+    setActiveExchange(null);
+    setActiveTab('speak');
+  }, [clearMicError, resetTranscript, stopListening, stopSpeaking]);
+
+  const handleSaveExchangeToNotes = useCallback(
+    (exchange) => {
+      if (!exchange) return;
+      setNotes((prev) => {
+        if (prev.some((n) => n.sourceExchangeId === exchange.id)) {
+          return prev;
+        }
+        const newNote = {
+          id: createId('note'),
+          sourceExchangeId: exchange.id,
+          source: 'ai',
+          cropLabel: exchange.cropLabel || 'పంట సలహా',
+          question: exchange.question,
+          text: exchange.answer,
+          voiceText: exchange.voiceText || exchange.answer,
+          createdAt: new Date().toISOString(),
+        };
+        const nextNotes = [newNote, ...prev];
+        syncToDatabase(farmerRef.current?.id, { notes: nextNotes });
+        return nextNotes;
+      });
+    },
+    [syncToDatabase]
+  );
+
+  const handleAddPersonalNote = useCallback(
+    ({ cropLabel, text, source }) => {
+      const newNote = {
+        id: createId('note'),
+        source: source || 'farmer',
+        cropLabel: cropLabel || 'ఇతర',
+        text,
+        voiceText: text,
+        createdAt: new Date().toISOString(),
+      };
+      setNotes((prev) => {
+        const nextNotes = [newNote, ...prev];
+        syncToDatabase(farmerRef.current?.id, { notes: nextNotes });
+        return nextNotes;
+      });
+    },
+    [syncToDatabase]
+  );
+
+  const handleUpdateNote = useCallback(
+    (noteId, nextText) => {
+      setNotes((prev) => {
+        const nextNotes = prev.map((note) =>
+          note.id === noteId
+            ? { ...note, text: nextText, voiceText: nextText }
+            : note
+        );
+        syncToDatabase(farmerRef.current?.id, { notes: nextNotes });
+        return nextNotes;
+      });
+    },
+    [syncToDatabase]
+  );
+
+  const handleDeleteNote = useCallback(
+    (noteId) => {
+      if (speakingMessageId === `note-${noteId}`) {
+        stopSpeaking();
+      }
+      setNotes((prev) => {
+        const nextNotes = prev.filter((note) => note.id !== noteId);
+        syncToDatabase(farmerRef.current?.id, { notes: nextNotes });
+        return nextNotes;
+      });
+    },
+    [speakingMessageId, stopSpeaking, syncToDatabase]
+  );
+
+  const handleClearHistory = useCallback(() => {
+    stopSpeaking();
+    setHistoryItems([]);
+    syncToDatabase(farmerRef.current?.id, { history: [] });
+  }, [stopSpeaking, syncToDatabase]);
+
+  const handleContinueFromHistory = useCallback(
+    (item) => {
+      stopSpeaking();
+      setActiveExchange(item);
+      setActiveTab('speak');
+    },
+    [stopSpeaking]
+  );
+
+  const handleTabChange = useCallback(
+    (tabId) => {
+      if (isListening) {
+        stopListening();
+      }
+      setActiveTab(tabId);
+    },
+    [isListening, stopListening]
+  );
 
   useEffect(() => {
     return () => {
@@ -109,74 +400,109 @@ export function App() {
     };
   }, []);
 
-  const hasMessages = messages.length > 0;
-  const shouldForceFallbackOpen = !isSpeechSupported || Boolean(micError);
+  if (isBootstrapping) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#F4F9F4] text-[#145E2F]">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1B7A3E] text-white shadow-sm">
+          <Sprout className="h-8 w-8" aria-hidden="true" />
+        </div>
+        <div className="inline-flex items-center gap-2 text-base font-bold">
+          <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          <span>రైతు మిత్ర లోడ్ అవుతోంది...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (setupStep !== 'ready') {
+    return (
+      <FarmerSetupScreen
+        farmer={farmer}
+        step={setupStep}
+        isBusy={isSetupBusy}
+        error={setupError}
+        onRegisterRandom={handleRegisterRandom}
+        onRegisterCustom={handleRegisterCustom}
+        onLookupExisting={handleLookupExisting}
+        onSelectRegion={handleSelectRegion}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#F4F9F4] text-[#13301E]">
       <Header
+        farmerId={farmer?.id}
+        slangLabel={farmer?.slangLabel}
+        onChangeRegion={() => {
+          stopListening();
+          stopSpeaking();
+          setSetupError(null);
+          setSetupStep('region');
+        }}
+        onSwitchFarmer={handleSwitchFarmer}
         onNewConversation={handleNewConversation}
-        hasMessages={hasMessages}
+        showReset={Boolean(activeExchange)}
+      />
+
+      <ModeNavigation
+        activeTab={activeTab}
+        onSelectTab={handleTabChange}
+        historyCount={historyItems.length}
+        notesCount={notes.length}
       />
 
       <main className="flex flex-1 flex-col">
-        {!hasMessages ? (
-          <WelcomeScreen
+        {activeTab === 'speak' && (
+          <VoiceAssistantView
+            activeExchange={activeExchange}
+            slangLabel={farmer?.slangLabel}
             isListening={isListening}
             isProcessing={isProcessing}
-            interimTranscript={interimTranscript}
-            error={micError}
-            onToggleMic={handleToggleMic}
-          >
-            <FallbackTextInput
-              onSend={handleFarmerMessage}
-              forceOpen={shouldForceFallbackOpen}
-              disabled={isProcessing || isListening}
-            />
-          </WelcomeScreen>
-        ) : (
-          <>
-            <ConversationArea
-              messages={messages}
-              isProcessing={isProcessing}
-              speakingMessageId={speakingMessageId}
-              onToggleSpeak={speak}
-            />
-
-            {ttsNotice && (
-              <p className="px-4 pb-2 text-center text-xs font-medium text-[#991B1B]">
-                {ttsNotice}
-              </p>
+            draftText={draftText}
+            micError={micError}
+            isSpeechSupported={isSpeechSupported}
+            speakingMessageId={speakingMessageId}
+            loadingMessageId={loadingMessageId}
+            ttsNotice={ttsNotice}
+            isSavedToNotes={Boolean(
+              activeExchange && savedSourceIds.has(activeExchange.id)
             )}
+            onToggleMic={handleToggleMic}
+            onChangeDraft={setDraftText}
+            onClearDraft={handleClearDraft}
+            onConfirmSendDraft={handleConfirmSendDraft}
+            onSendText={handleFarmerMessage}
+            onToggleSpeak={speak}
+            onSaveToNotes={handleSaveExchangeToNotes}
+            onNewConversation={handleNewConversation}
+          />
+        )}
 
-            <footer className="sticky bottom-0 z-10 border-t border-[#D7E8DA] bg-white/95 px-4 py-4 backdrop-blur-sm sm:px-6">
-              <div className="mx-auto flex max-w-2xl flex-col items-center gap-3">
-                <p className="text-center text-sm font-medium text-[#2A4A36]">
-                  మీ పంట సమస్యను తెలుగులో చెప్పండి
-                </p>
+        {activeTab === 'history' && (
+          <HistoryView
+            historyItems={historyItems}
+            savedSourceIds={savedSourceIds}
+            speakingMessageId={speakingMessageId}
+            loadingMessageId={loadingMessageId}
+            onToggleSpeak={speak}
+            onSaveToNotes={handleSaveExchangeToNotes}
+            onContinueTopic={handleContinueFromHistory}
+            onClearHistory={handleClearHistory}
+            onGoToSpeak={() => setActiveTab('speak')}
+          />
+        )}
 
-                <RecordingStatus
-                  isListening={isListening}
-                  isProcessing={isProcessing}
-                  interimTranscript={interimTranscript}
-                  error={micError}
-                />
-
-                <MicButton
-                  isListening={isListening}
-                  isProcessing={isProcessing}
-                  onToggle={handleToggleMic}
-                  size="compact"
-                />
-
-                <FallbackTextInput
-                  onSend={handleFarmerMessage}
-                  forceOpen={shouldForceFallbackOpen}
-                  disabled={isProcessing || isListening}
-                />
-              </div>
-            </footer>
-          </>
+        {activeTab === 'notes' && (
+          <NotesView
+            notes={notes}
+            speakingMessageId={speakingMessageId}
+            loadingMessageId={loadingMessageId}
+            onToggleSpeak={speak}
+            onAddNote={handleAddPersonalNote}
+            onUpdateNote={handleUpdateNote}
+            onDeleteNote={handleDeleteNote}
+          />
         )}
       </main>
     </div>
