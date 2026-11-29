@@ -150,7 +150,7 @@ const GENERAL_AGRI_KEYWORDS = [
   'cultivation',
 ];
 
-// Signals that look like a short reply in an ongoing compensation dialog
+// Signals that look like a short reply or option click in an ongoing dialog
 const COMPENSATION_CONTINUATION_SIGNALS = [
   'మండలం',
   'గ్రామం',
@@ -161,18 +161,29 @@ const COMPENSATION_CONTINUATION_SIGNALS = [
   'మాది',
   'ఎకర',
   'సెంట',
+  'విస్తీర్ణం',
   'పూర్తిగా',
+  'మొత్తం పంట',
   'పాక్షికంగా',
+  'కొంత భాగం',
+  'మునిగిపోయింది',
   'సగం',
   'కొంత',
   'నిన్న',
   'మొన్న',
+  'ఈరోజు',
+  'ఈ రోజు',
   'వారం',
+  'రోజుల్లో',
   'రోజుల',
   'నెల',
   'రాత్రి',
+  'గుర్తులేదు',
   'అవును',
-  'కాదు',
+  'లేదు',
+  'తెలియదు',
+  'ఇతర ప్రాంతం',
+  'ఇతర పంట',
   'విజయవాడ',
   'గుంటూరు',
   'అమరావతి',
@@ -185,6 +196,11 @@ const COMPENSATION_CONTINUATION_SIGNALS = [
   'కడప',
   'తిరుపతి',
   'విశాఖ',
+  'మరింత సమాచారం',
+  'ప్రభుత్వ వెబ్సైట్లు',
+  'ధన్యవాదాలు',
+  'నోట్స్లో సేవ్',
+  'అవసరం లేదు',
 ];
 
 function collectMatches(text, keywords) {
@@ -249,23 +265,71 @@ export function classifyAgriculturalIntent(
     };
   }
 
-  // Check if user is answering a progressive follow-up inside an active CROP_LOSS_COMPENSATION session
-  const lastTurn = conversationHistory[0];
+  // Check if user is answering a follow-up inside an ongoing CROP_LOSS_COMPENSATION or GOVERNMENT_SCHEMES session
+  const lastTurn = conversationHistory[conversationHistory.length - 1];
   const wasInCompensationFlow =
     lastTurn?.intent === INTENTS.CROP_LOSS_COMPENSATION;
+  const wasInSchemesFlow = lastTurn?.intent === INTENTS.GOVERNMENT_SCHEMES;
+
+  // Also check if user clicked a completion/follow-up chip from any flow
+  const isCompletionOption =
+    text.includes('మరింత సమాచారం') ||
+    text.includes('ప్రభుత్వ వెబ్సైట్లు') ||
+    text.includes('ధన్యవాదాలు') ||
+    text.includes('నోట్స్లో సేవ్') ||
+    text.includes('అవసరం లేదు');
+
+  if (isCompletionOption && lastTurn?.intent) {
+    return {
+      primaryIntent: lastTurn.intent,
+      secondaryIntents: [],
+      matchedSignals: ['completion-option'],
+    };
+  }
 
   if (wasInCompensationFlow && !hasDisease) {
     const hasContinuationSignal =
       COMPENSATION_CONTINUATION_SIGNALS.some((kw) => text.includes(kw)) ||
       /\d/.test(text);
 
-    if (hasContinuationSignal || text.split(/\s+/).length <= 8) {
+    if (hasContinuationSignal || text.split(/\s+/).length <= 10) {
       return {
         primaryIntent: INTENTS.CROP_LOSS_COMPENSATION,
         secondaryIntents: [],
         matchedSignals: ['compensation-followup'],
       };
     }
+  }
+
+  if (wasInSchemesFlow && !hasDisease) {
+    return {
+      primaryIntent: INTENTS.GOVERNMENT_SCHEMES,
+      secondaryIntents: [],
+      matchedSignals: ['schemes-followup'],
+    };
+  }
+
+  const wasInDiseaseFlow = lastTurn?.intent === INTENTS.CROP_DISEASE;
+  const DISEASE_FOLLOWUP_SIGNALS = [
+    'కింది ఆకులపై',
+    'పై చిగుర్ల',
+    'మొత్తం మొక్కపై',
+    'నేల తడిగా',
+    'నేల ఎండిపోయి',
+    'తెలియదు',
+    'అవును',
+    'లేదు',
+  ];
+
+  if (
+    wasInDiseaseFlow &&
+    (hasDisease || DISEASE_FOLLOWUP_SIGNALS.some((kw) => text.includes(kw)))
+  ) {
+    return {
+      primaryIntent: INTENTS.CROP_DISEASE,
+      secondaryIntents: [],
+      matchedSignals: diseaseHits.length > 0 ? diseaseHits : ['disease-followup'],
+    };
   }
 
   if (hasDisease) {

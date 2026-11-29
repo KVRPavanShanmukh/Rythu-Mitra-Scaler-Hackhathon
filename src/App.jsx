@@ -16,6 +16,12 @@ import {
   setSavedFarmerId,
   updateFarmerProfile,
 } from './services/farmerApi';
+import {
+  formatConversationForNote,
+  getSavedActiveConversationId,
+  normalizeConversationRecord,
+  setSavedActiveConversationId,
+} from './utils/storage';
 
 function createId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -30,7 +36,7 @@ export function App() {
   const [reassignedFromId, setReassignedFromId] = useState(null);
 
   const [activeTab, setActiveTab] = useState('speak');
-  const [activeExchange, setActiveExchange] = useState(null);
+  const [activeConversationId, setActiveConversationId] = useState('');
   const [historyItems, setHistoryItems] = useState([]);
   const [notes, setNotes] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -38,7 +44,8 @@ export function App() {
   const responseTimerRef = useRef(null);
   const isProcessingRef = useRef(false);
   const lastSubmissionRef = useRef({ text: '', at: 0 });
-  const sessionContextRef = useRef([]);
+  const activeConversationIdRef = useRef('');
+  activeConversationIdRef.current = activeConversationId;
   const historyRef = useRef(historyItems);
   historyRef.current = historyItems;
   const farmerRef = useRef(farmer);
@@ -67,7 +74,13 @@ export function App() {
     stop: stopSpeaking,
   } = useTextToSpeech();
 
-  // Restore saved 5-6 digit Farmer ID from backend database on load
+  const activeConversation = useMemo(() => {
+    if (!activeConversationId) return null;
+    const found = historyItems.find((item) => item.id === activeConversationId);
+    return found ? normalizeConversationRecord(found) : null;
+  }, [activeConversationId, historyItems]);
+
+  // Restore saved 5-6 digit Farmer ID, conversations, notes, and active session on load
   useEffect(() => {
     let cancelled = false;
 
@@ -84,9 +97,20 @@ export function App() {
       try {
         const loadedFarmer = await fetchFarmerById(savedId);
         if (cancelled) return;
+
+        const normalizedHistory = Array.isArray(loadedFarmer.history)
+          ? loadedFarmer.history.map(normalizeConversationRecord).filter(Boolean)
+          : [];
+
         setFarmer(loadedFarmer);
-        setHistoryItems(Array.isArray(loadedFarmer.history) ? loadedFarmer.history : []);
+        setHistoryItems(normalizedHistory);
         setNotes(Array.isArray(loadedFarmer.notes) ? loadedFarmer.notes : []);
+
+        const savedConvId = getSavedActiveConversationId(loadedFarmer.id);
+        if (savedConvId && normalizedHistory.some((c) => c.id === savedConvId)) {
+          setActiveConversationId(savedConvId);
+        }
+
         setSetupStep(loadedFarmer.slangId ? 'ready' : 'region');
       } catch {
         if (!cancelled) {
@@ -109,7 +133,7 @@ export function App() {
   const syncToDatabase = useCallback((farmerId, updates) => {
     if (!farmerId) return;
     updateFarmerProfile(farmerId, updates).catch(() => {
-      // Keep UI responsive even if temporary network error occurs
+      // Keep UI responsive
     });
   }, []);
 
@@ -123,7 +147,7 @@ export function App() {
       setFarmer(created);
       setHistoryItems([]);
       setNotes([]);
-      setActiveExchange(null);
+      setActiveConversationId('');
       setSetupStep('region');
     } catch (err) {
       setSetupError(err?.message || 'కొత్త ఐడీ తయారు చేయలేకపోయాము.');
@@ -145,7 +169,7 @@ export function App() {
       setReassignedFromId(reassignedFrom);
       setHistoryItems([]);
       setNotes([]);
-      setActiveExchange(null);
+      setActiveConversationId('');
       setSetupStep('region');
     } catch (err) {
       setSetupError(err?.message || 'ఐడీ నమోదు చేయలేకపోయాము.');
@@ -159,11 +183,20 @@ export function App() {
     setIsSetupBusy(true);
     try {
       const loaded = await fetchFarmerById(existingId.trim());
+      const normalizedHistory = Array.isArray(loaded.history)
+        ? loaded.history.map(normalizeConversationRecord).filter(Boolean)
+        : [];
       setSavedFarmerId(loaded.id);
       setFarmer(loaded);
-      setHistoryItems(Array.isArray(loaded.history) ? loaded.history : []);
+      setHistoryItems(normalizedHistory);
       setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
-      setActiveExchange(null);
+
+      const savedConvId = getSavedActiveConversationId(loaded.id);
+      setActiveConversationId(
+        savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
+          ? savedConvId
+          : ''
+      );
       setSetupStep(loaded.slangId ? 'ready' : 'region');
     } catch (err) {
       setSetupError(err?.message || 'ఈ ఐడీతో ఖాతా కనిపించలేదు.');
@@ -203,7 +236,7 @@ export function App() {
     resetTranscript();
     setSavedFarmerId('');
     setFarmer(null);
-    setActiveExchange(null);
+    setActiveConversationId('');
     setHistoryItems([]);
     setNotes([]);
     setSetupError(null);
@@ -214,12 +247,52 @@ export function App() {
   const savedSourceIds = useMemo(() => {
     const ids = new Set();
     for (const note of notes) {
+      if (note.sourceConversationId) {
+        ids.add(note.sourceConversationId);
+      }
       if (note.sourceExchangeId) {
         ids.add(note.sourceExchangeId);
       }
     }
     return ids;
   }, [notes]);
+
+  const handleSaveConversationToNotes = useCallback(
+    (conversationInput) => {
+      const conv = normalizeConversationRecord(conversationInput);
+      if (!conv) return;
+
+      setNotes((prev) => {
+        if (
+          prev.some(
+            (n) =>
+              n.sourceConversationId === conv.id ||
+              n.sourceExchangeId === conv.id
+          )
+        ) {
+          return prev;
+        }
+
+        const firstTurn = conv.turns?.[0] || {};
+        const noteText = formatConversationForNote(conv);
+        const newNote = {
+          id: createId('note'),
+          sourceConversationId: conv.id,
+          sourceExchangeId: conv.id,
+          source: 'ai',
+          cropLabel: conv.cropLabel || 'పంట సలహా',
+          question: firstTurn.question || '',
+          text: noteText,
+          voiceText: conv.turns?.[conv.turns.length - 1]?.voiceText || noteText,
+          createdAt: new Date().toISOString(),
+        };
+        const nextNotes = [newNote, ...prev];
+        syncToDatabase(farmerRef.current?.id, { notes: nextNotes });
+        return nextNotes;
+      });
+    },
+    [syncToDatabase]
+  );
 
   const handleFarmerMessage = useCallback(
     (farmerText) => {
@@ -229,7 +302,7 @@ export function App() {
       const now = Date.now();
       if (
         lastSubmissionRef.current.text === cleaned &&
-        now - lastSubmissionRef.current.at < 1500
+        now - lastSubmissionRef.current.at < 1000
       ) {
         return;
       }
@@ -245,47 +318,86 @@ export function App() {
         clearTimeout(responseTimerRef.current);
       }
 
-      const sessionSnapshot = sessionContextRef.current;
       const currentFarmer = farmerRef.current;
       const slangId = currentFarmer?.slangId || 'coastal';
+      const currentConvId = activeConversationIdRef.current;
+      const existingRaw = currentConvId
+        ? historyRef.current.find((item) => item.id === currentConvId)
+        : null;
+      const existingConv = existingRaw
+        ? normalizeConversationRecord(existingRaw)
+        : null;
+      const priorTurns = existingConv?.turns || [];
 
       responseTimerRef.current = setTimeout(() => {
-        const {
-          intent,
-          secondaryIntents,
-          text: slangDisplayText,
-          voiceText,
-          cropLabel,
-          links,
-        } = getAgriculturalAdviceWithMeta(cleaned, sessionSnapshot, slangId);
+        const result = getAgriculturalAdviceWithMeta(cleaned, priorTurns, slangId);
 
-        const exchange = {
+        const newTurn = {
           id: createId('qa'),
-          intent,
-          secondaryIntents,
+          intent: result.intent,
+          secondaryIntents: result.secondaryIntents,
+          speakingStyle: result.speakingStyle,
           question: cleaned,
-          answer: slangDisplayText,
-          voiceText,
-          cropLabel,
+          answer: result.text,
+          voiceText: result.voiceText,
+          cropLabel: result.cropLabel,
           slangId,
           slangLabel: currentFarmer?.slangLabel || '',
-          links,
+          options: result.options || [],
+          links: result.links || [],
+          collectedSummary: result.collectedSummary || {},
           createdAt: new Date().toISOString(),
         };
 
-        sessionContextRef.current = [exchange, ...sessionContextRef.current];
-        const nextHistory = [exchange, ...historyRef.current];
-        setActiveExchange(exchange);
+        const nowIso = new Date().toISOString();
+        const convId = existingConv?.id || createId('conv');
+        const updatedConversation = {
+          id: convId,
+          intent: result.intent,
+          cropLabel: result.cropLabel || existingConv?.cropLabel || 'పంట సలహా',
+          slangLabel: currentFarmer?.slangLabel || existingConv?.slangLabel || '',
+          collectedSummary: {
+            ...(existingConv?.collectedSummary || {}),
+            ...(result.collectedSummary || {}),
+          },
+          isConversationComplete: Boolean(result.isConversationComplete),
+          createdAt: existingConv?.createdAt || nowIso,
+          updatedAt: nowIso,
+          turns: [...priorTurns, newTurn],
+        };
+
+        const remainingHistory = historyRef.current.filter(
+          (item) => item.id !== convId
+        );
+        const nextHistory = [updatedConversation, ...remainingHistory];
+
+        setActiveConversationId(convId);
+        setSavedActiveConversationId(currentFarmer?.id, convId);
         setHistoryItems(nextHistory);
         isProcessingRef.current = false;
         setIsProcessing(false);
         syncToDatabase(currentFarmer?.id, { history: nextHistory });
 
-        // Spoken voice stays clear standard Telugu as requested
-        speak(exchange.id, exchange.voiceText, { autoTriggered: true });
-      }, 350);
+        if (result.shouldSaveToNotes) {
+          handleSaveConversationToNotes(updatedConversation);
+        }
+
+        // Start speaking immediately with the matched emotional speaking style
+        speak(newTurn.id, newTurn.voiceText, {
+          autoTriggered: true,
+          style: result.speakingStyle,
+          intent: result.intent,
+          isConversationComplete: result.isConversationComplete,
+        });
+      }, 40);
     },
-    [clearMicError, speak, stopSpeaking, syncToDatabase]
+    [
+      clearMicError,
+      handleSaveConversationToNotes,
+      speak,
+      stopSpeaking,
+      syncToDatabase,
+    ]
   );
 
   const handleToggleMic = useCallback(() => {
@@ -326,6 +438,18 @@ export function App() {
     handleFarmerMessage(trimmed);
   }, [draftText, handleFarmerMessage, resetTranscript, stopListening]);
 
+  const handleSelectOption = useCallback(
+    (optionText) => {
+      if (!optionText || isProcessingRef.current) return;
+      if (isListening) {
+        stopListening();
+      }
+      resetTranscript();
+      handleFarmerMessage(optionText);
+    },
+    [handleFarmerMessage, isListening, resetTranscript, stopListening]
+  );
+
   const handleNewConversation = useCallback(() => {
     if (responseTimerRef.current) {
       clearTimeout(responseTimerRef.current);
@@ -335,37 +459,12 @@ export function App() {
     stopSpeaking();
     clearMicError();
     resetTranscript();
-    sessionContextRef.current = [];
     isProcessingRef.current = false;
     setIsProcessing(false);
-    setActiveExchange(null);
+    setActiveConversationId('');
+    setSavedActiveConversationId(farmerRef.current?.id, '');
     setActiveTab('speak');
   }, [clearMicError, resetTranscript, stopListening, stopSpeaking]);
-
-  const handleSaveExchangeToNotes = useCallback(
-    (exchange) => {
-      if (!exchange) return;
-      setNotes((prev) => {
-        if (prev.some((n) => n.sourceExchangeId === exchange.id)) {
-          return prev;
-        }
-        const newNote = {
-          id: createId('note'),
-          sourceExchangeId: exchange.id,
-          source: 'ai',
-          cropLabel: exchange.cropLabel || 'పంట సలహా',
-          question: exchange.question,
-          text: exchange.answer,
-          voiceText: exchange.voiceText || exchange.answer,
-          createdAt: new Date().toISOString(),
-        };
-        const nextNotes = [newNote, ...prev];
-        syncToDatabase(farmerRef.current?.id, { notes: nextNotes });
-        return nextNotes;
-      });
-    },
-    [syncToDatabase]
-  );
 
   const handleAddPersonalNote = useCallback(
     ({ cropLabel, text, source }) => {
@@ -418,14 +517,18 @@ export function App() {
   const handleClearHistory = useCallback(() => {
     stopSpeaking();
     setHistoryItems([]);
+    setActiveConversationId('');
+    setSavedActiveConversationId(farmerRef.current?.id, '');
     syncToDatabase(farmerRef.current?.id, { history: [] });
   }, [stopSpeaking, syncToDatabase]);
 
   const handleContinueFromHistory = useCallback(
-    (item) => {
+    (conv) => {
+      const normalized = normalizeConversationRecord(conv);
+      if (!normalized) return;
       stopSpeaking();
-      sessionContextRef.current = item ? [item] : [];
-      setActiveExchange(item);
+      setActiveConversationId(normalized.id);
+      setSavedActiveConversationId(farmerRef.current?.id, normalized.id);
       setActiveTab('speak');
     },
     [stopSpeaking]
@@ -492,7 +595,7 @@ export function App() {
         }}
         onSwitchFarmer={handleSwitchFarmer}
         onNewConversation={handleNewConversation}
-        showReset={Boolean(activeExchange)}
+        showReset={Boolean(activeConversation)}
       />
 
       <ModeNavigation
@@ -505,7 +608,7 @@ export function App() {
       <main className="flex flex-1 flex-col">
         {activeTab === 'speak' && (
           <VoiceAssistantView
-            activeExchange={activeExchange}
+            activeConversation={activeConversation}
             slangLabel={farmer?.slangLabel}
             isListening={isListening}
             isProcessing={isProcessing}
@@ -518,7 +621,7 @@ export function App() {
             loadingMessageId={loadingMessageId}
             ttsNotice={ttsNotice}
             isSavedToNotes={Boolean(
-              activeExchange && savedSourceIds.has(activeExchange.id)
+              activeConversation && savedSourceIds.has(activeConversation.id)
             )}
             onToggleMic={handleToggleMic}
             onRetryMic={handleRetryMic}
@@ -526,10 +629,13 @@ export function App() {
             onClearDraft={handleClearDraft}
             onConfirmSendDraft={handleConfirmSendDraft}
             onSendText={handleFarmerMessage}
+            onSelectOption={handleSelectOption}
             onToggleSpeak={speak}
-            onReplaySpeak={(id, text) => speak(id, text, { forceReplay: true })}
+            onReplaySpeak={(id, text, opts) =>
+              speak(id, text, { ...opts, forceReplay: true })
+            }
             onStopSpeak={stopSpeaking}
-            onSaveToNotes={handleSaveExchangeToNotes}
+            onSaveToNotes={handleSaveConversationToNotes}
             onNewConversation={handleNewConversation}
           />
         )}
@@ -542,9 +648,11 @@ export function App() {
             loadingMessageId={loadingMessageId}
             ttsNotice={ttsNotice}
             onToggleSpeak={speak}
-            onReplaySpeak={(id, text) => speak(id, text, { forceReplay: true })}
+            onReplaySpeak={(id, text, opts) =>
+              speak(id, text, { ...opts, forceReplay: true })
+            }
             onStopSpeak={stopSpeaking}
-            onSaveToNotes={handleSaveExchangeToNotes}
+            onSaveToNotes={handleSaveConversationToNotes}
             onContinueTopic={handleContinueFromHistory}
             onClearHistory={handleClearHistory}
             onGoToSpeak={() => setActiveTab('speak')}
@@ -558,7 +666,9 @@ export function App() {
             loadingMessageId={loadingMessageId}
             ttsNotice={ttsNotice}
             onToggleSpeak={speak}
-            onReplaySpeak={(id, text) => speak(id, text, { forceReplay: true })}
+            onReplaySpeak={(id, text, opts) =>
+              speak(id, text, { ...opts, forceReplay: true })
+            }
             onStopSpeak={stopSpeaking}
             onAddNote={handleAddPersonalNote}
             onUpdateNote={handleUpdateNote}

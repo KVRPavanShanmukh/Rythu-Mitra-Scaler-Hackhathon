@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  Info,
   Mic,
   NotebookPen,
   Pencil,
@@ -96,6 +97,13 @@ export function NotesView({
         <p className="mt-0.5 text-sm text-[#4B6855]">
           రైతు మిత్ర చెప్పిన సలహాలు మరియు మీ పొలం పనుల వివరాలను ఇక్కడ భద్రపరచుకోండి
         </p>
+      </div>
+
+      <div className="flex items-start gap-2 rounded-2xl border border-[#D7E8DA] bg-[#F7FBF8] px-4 py-2.5 text-xs font-medium text-[#4B6855]">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1B7A3E]" aria-hidden="true" />
+        <span>
+          గమనిక: మీ నోట్స్ ఈ బ్రౌజర్ మరియు డివైజ్‌లో మాత్రమే సేవ్ అవుతాయి. వేరే డివైజ్‌లో లేదా బ్రౌజర్ డేటా తొలగిస్తే కనిపించవు.
+        </span>
       </div>
 
       {ttsNotice && (

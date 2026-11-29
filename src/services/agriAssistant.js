@@ -7,51 +7,30 @@ import {
   classifyAgriculturalIntent,
   INTENTS,
 } from './intentClassifier.js';
+import { SPEECH_STYLES } from './tts/speechStyle.js';
 
-export { INTENTS, classifyAgriculturalIntent };
+export { INTENTS, classifyAgriculturalIntent, SPEECH_STYLES };
 
 /**
- * Local Agricultural Conversation Engine for Rythu Mitra (Rural Andhra Pradesh).
+ * Interactive Multi-Turn Agricultural Conversation Engine for Rythu Mitra.
  *
- * SAFETY & SOURCE POLICY:
- * - Classifies intent BEFORE symptom diagnosis so crop-loss compensation and
- *   government scheme questions never fall into disease diagnosis.
- * - Never invents compensation amounts, subsidy percentages, deadlines, or guarantees.
- * - Never presents an uncertain disease diagnosis as confirmed or invents chemical dosages.
- * - Directs farmers to Rythu Seva Kendra (RSK), Agriculture Officers, and official
- *   ANGRAU / ICAR / Government portals for verification.
+ * - Asks one clear question at a time with clickable Telugu options.
+ * - Remembers previously provided details (crop, location, acres, extent, date, insurance)
+ *   and skips redundant questions dynamically.
+ * - Keeps `voiceText` concise and natural (never reading URLs or option chips aloud).
+ * - Never invents compensation amounts, percentages, deadlines, or unverified chemical dosages.
  */
 
 const CROP_PROFILES = [
   {
     id: 'chilli',
     label: 'మిర్చి',
-    keywords: [
-      'మిర్చి',
-      'మిరప',
-      'మిరపకాయ',
-      'మిరపతోట',
-      'మిరపపంట',
-      'chilli',
-      'chili',
-      'mirchi',
-    ],
+    keywords: ['మిర్చి', 'మిరప', 'మిరపకాయ', 'మిరపతోట', 'chilli', 'chili', 'mirchi'],
   },
   {
     id: 'paddy',
     label: 'వరి',
-    keywords: [
-      'వరి',
-      'వడ్లు',
-      'వరిచేను',
-      'వరిపైరు',
-      'వరినారు',
-      'నారుమడి',
-      'పైరు',
-      'ధాన్యం',
-      'paddy',
-      'rice',
-    ],
+    keywords: ['వరి', 'వడ్లు', 'వరిచేను', 'వరిపైరు', 'నారుమడి', 'ధాన్యం', 'paddy', 'rice'],
   },
   {
     id: 'cotton',
@@ -66,514 +45,96 @@ const CROP_PROFILES = [
   {
     id: 'groundnut',
     label: 'వేరుశనగ',
-    keywords: [
-      'వేరుశనగ',
-      'వేరు శనగ',
-      'శనగ',
-      'చెనక్కాయ',
-      'పల్లీ',
-      'groundnut',
-      'peanut',
-    ],
+    keywords: ['వేరుశనగ', 'వేరు శనగ', 'శనగ', 'చెనక్కాయ', 'పల్లీ', 'groundnut', 'peanut'],
   },
   {
     id: 'tomato',
     label: 'టమాటా',
-    keywords: [
-      'టమాటా',
-      'టమోటా',
-      'టమాటో',
-      'టమోటో',
-      'వంకాయ',
-      'బెండ',
-      'కూరగాయ',
-      'tomato',
-      'brinjal',
-    ],
+    keywords: ['టమాటా', 'టమోటా', 'టమాటో', 'వంకాయ', 'బెండ', 'కూరగాయ', 'tomato'],
   },
 ];
 
 const SYMPTOM_PROFILES = [
   {
     id: 'spots-blight',
-    keywords: [
-      'పసుపు మచ్చలు',
-      'పసుపు మచ్చ',
-      'పసుపు రంగు మచ్చలు',
-      'మచ్చలు',
-      'మచ్చ',
-      'అగ్గి',
-      'తుప్పు',
-      'బూడిద',
-      'తెల్ల బూజు',
-      'నల్ల మచ్చ',
-      'spots',
-      'spot',
-      'blight',
-      'rust',
-      'mildew',
-    ],
+    label: 'ఆకులపై మచ్చలు',
+    keywords: ['పసుపు మచ్చలు', 'పసుపు మచ్చ', 'మచ్చలు', 'మచ్చ', 'అగ్గి', 'తుప్పు', 'బూడిద', 'spots', 'spot', 'blight', 'rust'],
   },
   {
     id: 'yellowing',
-    keywords: [
-      'పసుపు రంగులోకి',
-      'పసుపు అవుతున్నాయి',
-      'పసుపు రంగు',
-      'పసుపు',
-      'పచ్చ',
-      'పండుబార',
-      'ఎర్రబడ',
-      'రంగు మార',
-      'yellowing',
-      'yellow',
-      'pale',
-    ],
+    label: 'ఆకులు పసుపుగా మారడం',
+    keywords: ['పసుపు రంగులోకి', 'పసుపు అవుతున్నాయి', 'పసుపు రంగు', 'పసుపు', 'పచ్చ', 'yellowing', 'yellow'],
   },
   {
     id: 'stunted-growth',
-    keywords: [
-      'ఎదుగుదల తక్కువ',
-      'పెరగడం లేదు',
-      'సరిగా పెరగ',
-      'ఎదగట్లే',
-      'ఎదుగుదల',
-      'బలం లే',
-      'బలహీన',
-      'poor growth',
-      'stunted',
-      'growth',
-    ],
+    label: 'పెరుగుదల తక్కువగా ఉండటం',
+    keywords: ['ఎదుగుదల తక్కువ', 'పెరగడం లేదు', 'సరిగా పెరగ', 'ఎదగట్లే', 'బలహీన', 'poor growth', 'stunted'],
   },
   {
     id: 'curl-thrips',
-    keywords: [
-      'ముడత',
-      'ముడుచు',
-      'చుట్టు',
-      'తామర',
-      'నల్లి',
-      'బొబ్బర',
-      'తెల్లదోమ',
-      'పేనుబంక',
-      'curl',
-      'thrips',
-      'mites',
-    ],
+    label: 'ఆకులు ముడుచుకోవడం',
+    keywords: ['ముడత', 'ముడుచు', 'తామర', 'నల్లి', 'తెల్లదోమ', 'curl', 'thrips', 'mites'],
   },
   {
     id: 'hopper-sucking',
-    keywords: [
-      'దోమ',
-      'దోమపోటు',
-      'సుడిదోమ',
-      'తెల్ల దోమ',
-      'పచ్చ దోమ',
-      'రసం పీల్చు',
-      'రసం పీల్చే',
-      'bph',
-      'hopper',
-      'whitefly',
-    ],
+    label: 'దోమపోటు / రసం పీల్చే పురుగులు',
+    keywords: ['దోమపోటు', 'దోమ పోటు', 'సుడిదోమ', 'దోమ', 'రసం పీల్చు', 'రసం పీల్చే', 'hopper', 'whitefly'],
   },
   {
     id: 'borer-worm',
-    keywords: [
-      'పురుగులు',
-      'పురుగు',
-      'కత్తెర',
-      'లద్దె',
-      'గులాబీ',
-      'కాండం తొలుచు',
-      'కాయ తొలుచు',
-      'పచ్చ పురుగు',
-      'రంద్రాలు',
-      'తింటున్నాయి',
-      'కొరుకు',
-      'insects',
-      'pest',
-      'worm',
-      'borer',
-      'caterpillar',
-    ],
+    label: 'పురుగుల సమస్య',
+    keywords: ['పురుగులు', 'పురుగు', 'కత్తెర', 'లద్దె', 'గులాబీ', 'కాండం తొలుచు', 'insects', 'pest', 'worm'],
   },
   {
     id: 'wilt-rot',
-    keywords: [
-      'వాడిపో',
-      'వాడు',
-      'ఎండిపోతున్నాయి',
-      'ఎండిపో',
-      'ఎండు',
-      'కుళ్ళు',
-      'కుళ్లిపో',
-      'వేరు కుళ్ళు',
-      'వేర్లు కుళ్ళి',
-      'వేరు వాడు',
-      'చచ్చిపో',
-      'wilting',
-      'wilt',
-      'drying',
-      'dry',
-      'rot',
-    ],
-  },
-  {
-    id: 'flower-drop',
-    keywords: [
-      'పూత',
-      'పిందె',
-      'రాలి',
-      'రాలుతు',
-      'కాయ రావట్లే',
-      'దిగుబడి',
-      'flower',
-      'drop',
-    ],
-  },
-  {
-    id: 'water-fertilizer',
-    keywords: [
-      'నీరు',
-      'నీళ్లు',
-      'తడి',
-      'వర్షం',
-      'ముంపు',
-      'ఎరువు',
-      'బలం',
-      'water',
-      'fertilizer',
-    ],
+    label: 'ఆకులు ఎండిపోవడం / వాడు తెగులు',
+    keywords: ['వాడిపో', 'వాడు', 'ఎండిపోతున్నాయి', 'ఎండిపో', 'ఎండు', 'కుళ్ళు', 'వేరు కుళ్ళు', 'wilting', 'wilt', 'drying', 'dry'],
   },
 ];
 
-const SAFETY_CONSULT_SUFFIX =
-  'గమనిక: మీరు చెప్పిన వివరాల ఆధారంగా ఇది ఖచ్చితమైన నిర్ధారణ కాదు. ఏదైనా రసాయన మందు లేదా ఎరువు వేసే ముందు సమీప రైతు సేవా కేంద్రం (RSK) లేదా స్థానిక వ్యవసాయ అధికారికి మొక్కను చూపించి, ANGRAU / ICAR వంటి విశ్వసనీయ వ్యవసాయ సూచనల ప్రకారం మాత్రమే మోతాదు తెలుసుకోండి.';
-
-const COMPENSATION_DISCLAIMER =
-  'ముఖ్య గమనిక: నష్టపరిహారం లేదా బీమా సహాయం ఖచ్చితంగా వస్తుందని నేను హామీ ఇవ్వలేను. ఇది ప్రస్తుత ప్రభుత్వ నియమాలు, ఈ-క్రాప్ (e-Crop) నమోదు, పంట బీమా కవరేజ్ మరియు అధికారుల క్షేత్ర స్థాయి నష్ట అంచనాపై ఆధారపడి ఉంటుంది. దయచేసి సమీప రైతు సేవా కేంద్రం (RSK) మరియు వ్యవసాయ అధికారిని కలిసి అధికారికంగా నిర్ధారించుకోండి.';
-
-const SPECIFIC_GUIDANCE = {
-  'chilli+spots-blight':
-    'మిర్చి ఆకుల మీద పసుపు మచ్చలు రావడానికి అనేక కారణాలు ఉండవచ్చు — ఉదాహరణకు ఆకు మచ్చ తెగులు, రసం పీల్చే పురుగుల వల్ల వచ్చే వైరస్ లక్షణాలు, లేదా పోషక లోపం.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. మచ్చలు ఎక్కువగా ఉన్న ఆకులను మెల్లగా ఏరి పొలం బయట పడేయండి; తర్వాత చేతులు శుభ్రంగా కడుక్కోండి.\n' +
-    '2. ఆకుల అడుగు భాగంలో చిన్న పురుగులు (తామర, తెల్లదోమ లేదా నల్లి) ఉన్నాయో లేదో చూడండి.\n' +
-    '3. ఆకులపై ఎక్కువసేపు తేమ నిలవకుండా ఉదయం వేళలో మాత్రమే తగినంత నీరు ఇవ్వండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మచ్చలు కింది ఆకులపై ఉన్నాయా, పై చిగుర్లలో ఉన్నాయా? ఆకులు ముడుచుకుంటున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'chilli+yellowing':
-    'మిర్చి ఆకులు పసుపు రంగులోకి మారడానికి పోషక లోపం, పొలంలో నీరు నిల్వ ఉండటం, వేరు సమస్య లేదా వైరస్ వంటి అనేక కారణాలు ఉండవచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ ఉంటే వెంటనే బయటకు పంపి, వేర్లకు గాలి ఆడేలా చూడండి.\n' +
-    '2. ఆకుల అడుగు భాగంలో రసం పీల్చే పురుగులు ఉన్నాయో గమనించండి.\n' +
-    '3. ఒక బలహీనమైన మొక్క వేర్లను పరిశీలించి రంగు మారిందా చూడండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పసుపు రంగు మొత్తం మొక్కపై ఉందా, లేక కొత్త ఆకులపై మాత్రమే కనిపిస్తోందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'chilli+curl-thrips':
-    'మిర్చిలో ఆకులు ముడుచుకుపోవడానికి తామర పురుగులు, నల్లి, తెల్లదోమ లేదా వైరస్ వంటి వేర్వేరు కారణాలు ఉండవచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పురుగుల ఉనికిని గమనించడానికి పొలంలో పసుపు మరియు నీలి రంగు జిగురు అట్టలు అమర్చవచ్చు.\n' +
-    '2. ఆకుల కింది భాగాన్ని జాగ్రత్తగా పరిశీలించండి మరియు తీవ్రంగా దెబ్బతిన్న మొక్కలను వేరు చేయండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: ఆకులు పైకి ముడుచుకుంటున్నాయా, లేక కిందికి ముడుచుకుంటున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'chilli+wilt-rot':
-    'మిర్చి మొక్కలు వాడిపోవడం లేదా ఆకులు ఎండిపోవడం నేలలో ఎక్కువ తేమ వల్ల వేరు కుళ్ళు, లేదా నీటి ఎద్దడి వంటి అనేక కారణాల వల్ల రావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. మొక్కల మొదళ్ల దగ్గర నీరు నిల్వ లేకుండా కాలువలు సరిచేయండి.\n' +
-    '2. వాడిపోయిన మొక్క వేరు భాగాన్ని సమీప వ్యవసాయ అధికారికి చూపించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: ఇటీవల ఎక్కువ వర్షాలు పడ్డాయా, లేక నేల ఎండిపోయి ఉందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'chilli+borer-worm':
-    'మిర్చిలో ఆకులు లేదా కాయలను కొరికే పురుగులు ఉండే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పురుగు పట్టిన ఆకులు మరియు కాయలను ఏరి పొలం బయట నాశనం చేయండి.\n' +
-    '2. పొలం గట్లపై కలుపు మొక్కలను శుభ్రం చేయండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పురుగులు ఆకులను తింటున్నాయా, లేక కాయలకు రంధ్రాలు చేస్తున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'chilli+stunted-growth':
-    'మిర్చి పంట సరిగా పెరగకపోవడానికి వేరు సమస్యలు, నేలలో తేమ అసమతుల్యత, పోషక లోపం లేదా రసం పీల్చే పురుగులు కారణం కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ లేకుండా చూసి కలుపు తొలగించండి.\n' +
-    '2. మొక్క వేర్లను మరియు ఆకుల అడుగు భాగాన్ని పరిశీలించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మొక్క నాటి ఎన్ని రోజులైంది? ఆకుల రంగు ఎలా ఉంది?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'paddy+borer-worm':
-    'వరి పంటకు పురుగులు పడుతుండటానికి కాండం తొలుచు పురుగు, ఆకు చుట్టు పురుగు లేదా సుడిదోమ వంటి అనేక రకాల పురుగులు కారణం కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. ఎండిన మొవ్వులను మరియు చుట్టుకున్న ఆకులను గమనించి తీవ్రంగా దెబ్బతిన్న వాటిని పొలం బయట వేయండి.\n' +
-    '2. పొలం గట్లపై ఉన్న కలుపు మొక్కలను శుభ్రంగా తొలగించండి.\n' +
-    '3. పొలంలో నీరు ఎక్కువ రోజులు నిల్వ ఉండకుండా అవసరం మేరకు ఆరుతడి పెట్టండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: ఆకులు చుట్టుకొని ఉన్నాయా, మొవ్వు ఎండిపోతుందా, లేక మొక్క మొదళ్ల దగ్గర దోమలు కనిపిస్తున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'paddy+yellowing':
-    'వరి ఆకులు పసుపు రంగులోకి మారడానికి పోషక లోపం, పొలంలో ఎక్కువ రోజులు నీరు నిల్వ ఉండటం లేదా వేరు సమస్యల వంటి అనేక కారణాలు ఉండవచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో ఎక్కువ నీరు నిల్వ ఉంటే కొంత నీటిని బయటకు తీసి, పొలానికి ఆరుతడి ఇవ్వండి.\n' +
-    '2. పొలం గట్లపై కలుపు లేకుండా శుభ్రం చేయండి మరియు మొక్కల వేర్లను పరిశీలించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పసుపు రంగు కింది పాత ఆకుల్లో ఉందా, లేక పై లేత ఆకుల్లో కనిపిస్తోందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'paddy+spots-blight':
-    'వరి ఆకులపై మచ్చలు వాతావరణ తేమ, శిలీంధ్ర తెగులు లేదా పోషక అసమతుల్యత వల్ల వచ్చే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ ఉండకుండా చూడండి మరియు నత్రజని ఎరువులు అధికంగా వేయకండి.\n' +
-    '2. మచ్చల ఆకారాన్ని గమనించి సమీప వ్యవసాయ అధికారికి చూపించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మచ్చలు గోధుమ రంగులో ఉన్నాయా, లేక కన్ను ఆకారంలో మచ్చలు ఉన్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'paddy+hopper-sucking':
-    'వరిలో దోమ పోటు లేదా రసం పీల్చే పురుగుల లక్షణాలు ఉండే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో ఎక్కువ నీరు నిల్వ లేకుండా కొంత నీటిని బయటకు పంపి ఆరనివ్వండి.\n' +
-    '2. పైరులో గాలి, వెలుతురు తగిలేలా కాలిబాటలు తీసుకోండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పొలంలో మొక్కలు సుడులుగా ఎండిపోతున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'paddy+wilt-rot':
-    'వరి మొక్కలు వాడిపోవడం లేదా ఎండిపోవడం వేరు కుళ్ళు, దోమ పోటు లేదా నీటి ఎద్దడి వల్ల రావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. మొక్కల మొదళ్ల దగ్గర దోమలు లేదా పురుగులు ఉన్నాయో చూడండి.\n' +
-    '2. పొలంలో నీటి నిల్వ పరిస్థితిని సరిచూడండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పొలంలో నీరు ఉందా, లేక నేల ఎండిపోయిందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'paddy+stunted-growth':
-    'వరి సరిగా పెరగకపోవడానికి నేల సారం లోపం, ఎక్కువ నీటి నిల్వ లేదా వేరు సమస్యలు కారణం కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీటి మట్టం సరిగ్గా ఉంచి, కలుపు నియంత్రణ చేయండి.\n' +
-    '2. మొక్కల వేర్లను తీసి ఆరోగ్యంగా ఉన్నాయో లేదో చూడండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: నాట్లు వేసి ఎన్ని రోజులైంది? ఆకులు ఏ రంగులో ఉన్నాయి?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'cotton+wilt-rot':
-    'పత్తి ఆకులు ఎండిపోవడం లేదా వాడిపోవడానికి అనేక కారణాలు ఉండవచ్చు — నేలలో తేమ తగ్గడం, ఎక్కువ నీరు నిల్వ ఉండటం, వేరు వాడు తెగులు లేదా రసం పీల్చే పురుగుల ఉధృతి.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ ఉంటే వెంటనే బయటకు పంపేలా కాలువలు సరిచేయండి; నేల బాగా ఎండిపోయి ఉంటే ఉదయం లేదా సాయంత్రం తేలికపాటి తడి ఇవ్వండి.\n' +
-    '2. ఆకుల కింది భాగాన్ని పరిశీలించి రసం పీల్చే పురుగులు ఉన్నాయో చూడండి.\n' +
-    '3. ఎండిపోతున్న మొక్క వేరు భాగాన్ని మరియు కాండాన్ని పరిశీలించి స్థానిక వ్యవసాయ అధికారికి చూపించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మొక్క మొత్తం వాడిపోతోందా, లేక ఆకుల అంచులు మాత్రమే ఎండిపోతున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'cotton+yellowing':
-    'పత్తి ఆకులు పసుపు లేదా ఎరుపు రంగులోకి మారడం పోషక లోపం, నేల తేమ సమస్య లేదా రసం పీల్చే పురుగుల వల్ల కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ లేకుండా చూసి కలుపు తొలగించండి.\n' +
-    '2. ఆకుల అడుగు భాగాన్ని పరిశీలించి దోమ లేదా తెల్లదోమ ఉనికిని చూడండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: ఆకులు పసుపుగా మారుతున్నాయా, ఎరుపుగా మారుతున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'cotton+spots-blight':
-    'పత్తి ఆకులపై మచ్చలు బాక్టీరియా లేదా శిలీంధ్ర తెగుళ్ల వల్ల రావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. తీవ్రంగా దెబ్బతిన్న ఆకులను వేరు చేయండి మరియు పొలంలో నీరు నిల్వ ఉండకుండా చూడండి.\n' +
-    '2. మచ్చలు నల్లగా లేదా కోణాకారంలో ఉన్నాయో పరిశీలించి అధికారికి చూపించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: కాయలపై కూడా మచ్చలు కనిపిస్తున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'cotton+borer-worm':
-    'పత్తిలో కాయ పురుగు లేదా ఆకు తినే పురుగుల లక్షణాలు ఉండే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. దెబ్బతిన్న గుడ్డి పూలు మరియు పురుగు పట్టిన కాయలను ఏరి పొలం బయట నాశనం చేయండి.\n' +
-    '2. పొలం చుట్టూ కలుపు మొక్కలు లేకుండా శుభ్రం చేయండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పురుగులు పూతపై ఉన్నాయా, లేక కాయల లోపల కనిపిస్తున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'cotton+hopper-sucking':
-    'పత్తిలో రసం పీల్చే పురుగుల లక్షణాలు కనిపించే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో పసుపు రంగు జిగురు అట్టలు కట్టి పురుగుల ఉనికిని గమనించండి.\n' +
-    '2. పొలం గట్లపై ఉన్న కలుపు మొక్కలను శుభ్రంగా తొలగించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: ఆకుల అడుగున తెల్లదోమ లేదా పచ్చ దోమ కనిపిస్తోందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'cotton+stunted-growth':
-    'పత్తి మొక్కలు సరిగా పెరగకపోవడం నేలలో తేమ తగ్గడం, పోషక లోపం లేదా వేరు సమస్య వల్ల కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో కలుపు తొలగించి, అవసరమైన మేరకు తేమ ఉండేలా చూడండి.\n' +
-    '2. ఆకులపై పురుగులు లేదా వేరు సమస్య ఉందో పరిశీలించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పంట ఏ దశలో ఉంది (చిన్న మొక్క దశనా, పూత దశనా)?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'maize+yellowing':
-    'మొక్కజొన్న ఆకులు పసుపు రంగులోకి మారడానికి పోషక లోపం, పొలంలో నీరు నిల్వ ఉండటం లేదా వేరు సమస్య వంటి అనేక కారణాలు ఉండవచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో ఎక్కువ నీరు నిల్వ ఉంటే వెంటనే బయటకు పంపండి.\n' +
-    '2. కలుపు మొక్కలు పోషకాలను లాగేయకుండా కలుపు నియంత్రణ చేయండి.\n' +
-    '3. భూసార పరీక్ష లేదా స్థానిక వ్యవసాయ అధికారి సూచనతో మాత్రమే పోషకాలు వేయండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పసుపు రంగు కింది ఆకుల్లో మొదలైందా, లేక సుడి ఆకుల్లో కనిపిస్తోందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'maize+borer-worm':
-    'మొక్కజొన్నలో కత్తెర పురుగు లేదా కాండం తొలుచు పురుగు లక్షణాలు ఉండే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. మొక్క సుడిని మరియు ఆకులపై రంధ్రాలను గమనించండి.\n' +
-    '2. పొలంలో కలుపు లేకుండా శుభ్రంగా ఉంచండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మొక్క సుడి లోపల పొడిలాంటి విసర్జన లేదా రంధ్రాలు కనిపిస్తున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'maize+spots-blight':
-    'మొక్కజొన్న ఆకులపై మచ్చలు వాతావరణ తేమ లేదా ఆకు మాడు తెగులు వంటి వాటి వల్ల రావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ ఉండకుండా చూడండి మరియు కలుపు తొలగించండి.\n' +
-    '2. మచ్చలు ఎలా ఉన్నాయో అధికారికి చూపించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మచ్చలు పొడవుగా ఉన్నాయా, లేక గుండ్రంగా ఉన్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'maize+wilt-rot':
-    'మొక్కజొన్న ఆకులు ఎండిపోవడం లేదా వాడిపోవడం నీటి ఎద్దడి, నీటి నిల్వ లేదా కాండం/వేరు సమస్య వల్ల రావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. నేల తేమను సరిచూసి అవసరమైతే తేలికపాటి తడి ఇవ్వండి లేదా నిల్వ నీటిని తీసేయండి.\n' +
-    '2. కాండం మొదలు వద్ద కుళ్ళు ఉందో లేదో పరిశీలించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పంట కంకి దశలో ఉందా, లేక పెరుగుదల దశలో ఉందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'maize+stunted-growth':
-    'మొక్కజొన్న సరిగా పెరగకపోవడానికి పోషక లోపం, కలుపు పోటీ, నీటి సమస్య లేదా సుడి పురుగు కారణం కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. కలుపు మొక్కలను శుభ్రంగా తొలగించండి.\n' +
-    '2. మొక్క సుడి మరియు వేర్లను పరిశీలించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: ఆకుల రంగు పచ్చగానే ఉందా, లేక పసుపుగా మారుతోందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'groundnut+stunted-growth':
-    'వేరుశనగ పంట సరిగా పెరగకపోవడానికి అనేక కారణాలు ఉండవచ్చు — నేలలో తేమ సమస్య, వేరు పురుగులు, వేరు కుళ్ళు లేదా పోషక లోపం.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ ఉండకుండా చూడండి మరియు కలుపు మొక్కలను తొలగించండి.\n' +
-    '2. ఒక బలహీనమైన మొక్కను వేర్లతో సహా తీసి వేర్లపై కుళ్ళు లేదా పురుగులు ఉన్నాయో పరిశీలించండి.\n' +
-    '3. భూసార పరీక్ష ఆధారంగా మాత్రమే పోషకాలు వేయండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: వేరుశనగ ఆకులు పసుపుగా ఉన్నాయా, లేక మొక్కలు అక్కడక్కడా ఎండిపోతున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'groundnut+yellowing':
-    'వేరుశనగ ఆకులు పసుపు రంగులోకి మారడం ఇనుము లేదా ఇతర పోషక లోపం, ఎక్కువ వర్షం/నీటి నిల్వ లేదా వేరు సమస్య వల్ల కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో ఎక్కువ నీరు నిల్వ ఉంటే వెంటనే బయటకు పంపండి.\n' +
-    '2. ఆకులపై మచ్చలు లేదా వేరు వద్ద సమస్య ఉందో పరిశీలించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పై లేత ఆకులు పసుపుగా ఉన్నాయా, లేక కింది ఆకులా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'groundnut+spots-blight':
-    'వేరుశనగలో ఆకు మచ్చ లేదా తుప్పు తెగులు లక్షణాలు ఉండే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. పొలంలో నీరు నిల్వ ఉండకుండా కాలువలు సరిచేయండి.\n' +
-    '2. మచ్చలు కింది ఆకుల్లో ఉన్నాయా లేదా ఆకులు రాలుతున్నాయా గమనించండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మచ్చలు నల్లగా/గోధుమగా ఉన్నాయా, ఆకులు రాలిపోతున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'groundnut+wilt-rot':
-    'వేరుశనగ మొక్కలు వాడిపోవడం లేదా ఎండిపోవడం వేరు కుళ్ళు, వేరు పురుగు లేదా తేమ లోపం వల్ల కావచ్చు.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. ఎండిపోతున్న మొక్క వేరు భాగాన్ని తీసి తెల్ల బూజు లేదా వేరు పురుగులు ఉన్నాయో చూడండి.\n' +
-    '2. పొలంలో నీరు నిల్వ ఉండకుండా చూడండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: మొక్కలు గుంపులుగా ఎండిపోతున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-
-  'groundnut+borer-worm':
-    'వేరుశనగలో ఆకు తినే పురుగులు లేదా వేరు పురుగుల లక్షణాలు ఉండే అవకాశం ఉంది.\n\n' +
-    'సురక్షితమైన మొదటి జాగ్రత్తలు:\n' +
-    '1. ఆకులపై పురుగులు లేదా రంధ్రాలు ఉన్నాయో పరిశీలించండి.\n' +
-    '2. పొలం గట్లపై కలుపు లేకుండా శుభ్రం చేయండి.\n\n' +
-    'తదుపరి సహాయం కోసం చెప్పండి: పురుగులు ఆకులపై కనిపిస్తున్నాయా, లేక వేర్ల దగ్గర ఉన్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-};
-
-const CROP_ONLY_GUIDANCE = {
-  chilli:
-    'మీరు మిర్చి పంట గురించి అడిగారు. మీకు ఖచ్చితమైన సహాయం చేయడానికి దయచేసి లక్షణం చెప్పండి:\n' +
-    '1. ఆకులు పసుపుగా మారుతున్నాయా లేదా మచ్చలు వస్తున్నాయా?\n' +
-    '2. ఆకులు ముడుచుకుంటున్నాయా, పురుగులు ఉన్నాయా, లేక మొక్క వాడిపోతుందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  paddy:
-    'మీరు వరి పంట గురించి అడిగారు. దయచేసి వరిలో కనిపిస్తున్న మార్పును చెప్పండి:\n' +
-    '1. ఆకులు పసుపు రంగులోకి మారుతున్నాయా లేదా మచ్చలు ఉన్నాయా?\n' +
-    '2. పురుగులు, దోమ పోటు లేదా ఎండిపోవడం కనిపిస్తోందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  cotton:
-    'మీరు పత్తి పంట గురించి అడిగారు. దయచేసి పత్తిలో కనిపిస్తున్న సమస్యను చెప్పండి:\n' +
-    '1. ఆకులు ఎండిపోతున్నాయా, పసుపుగా మారుతున్నాయా లేదా మచ్చలు ఉన్నాయా?\n' +
-    '2. రసం పీల్చే పురుగులు లేదా కాయ పురుగులు కనిపిస్తున్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  maize:
-    'మీరు మొక్కజొన్న పంట గురించి అడిగారు. దయచేసి లక్షణాన్ని చెప్పండి:\n' +
-    '1. ఆకులు పసుపుగా మారుతున్నాయా లేదా మచ్చలు ఉన్నాయా?\n' +
-    '2. సుడిలో పురుగులు ఉన్నాయా లేదా పెరుగుదల తక్కువగా ఉందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  groundnut:
-    'మీరు వేరుశనగ పంట గురించి అడిగారు. దయచేసి లక్షణాన్ని చెప్పండి:\n' +
-    '1. పంట సరిగా పెరగడం లేదా లేదా ఆకులు పసుపుగా మారుతున్నాయా?\n' +
-    '2. ఆకులపై మచ్చలు, పురుగులు లేదా మొక్క వాడిపోవడం కనిపిస్తోందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  tomato:
-    'మీరు టమాటా పంట గురించి అడిగారు. ఆకులు ముడుచుకుంటున్నాయా, వాడిపోతున్నాయా లేదా మచ్చలు ఉన్నాయా అనేది చెప్పండి.\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-};
-
-const SYMPTOM_ONLY_GUIDANCE = {
-  yellowing:
-    'ఆకులు పసుపు రంగులోకి మారడానికి పోషక లోపం, ఎక్కువ నీరు నిల్వ ఉండటం లేదా వేరు సమస్య వంటి అనేక కారణాలు ఉండవచ్చు.\n\n' +
-    'మరింత సరైన సలహా కోసం దయచేసి చెప్పండి: మీ పంట పేరు ఏమిటి (ఉదాహరణకు: మిర్చి, వరి, పత్తి, మొక్కజొన్న లేదా వేరుశనగ)?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'spots-blight':
-    'ఆకులపై మచ్చలు శిలీంధ్ర తెగులు, బాక్టీరియా, వైరస్ లేదా పోషక లోపం వల్ల రావచ్చు.\n\n' +
-    'మరింత సరైన సలహా కోసం దయచేసి చెప్పండి: మీ పంట పేరు ఏమిటి మరియు మచ్చలు ఏ రంగులో ఉన్నాయి?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'wilt-rot':
-    'మొక్కలు వాడిపోవడం లేదా ఆకులు ఎండిపోవడం నీటి ఎద్దడి, ఎక్కువ నీరు నిల్వ ఉండటం లేదా వేరు కుళ్ళు వల్ల రావచ్చు.\n\n' +
-    'మరింత సరైన సలహా కోసం దయచేసి చెప్పండి: ఇది ఏ పంట మరియు పొలంలో నేల తడిగా ఉందా, ఎండిపోయిందా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'borer-worm':
-    'పంటలో పురుగుల ఉనికి కనిపిస్తున్నట్లు అర్థమైంది.\n\n' +
-    'మరింత సరైన సలహా కోసం దయచేసి చెప్పండి: మీ పంట పేరు ఏమిటి మరియు పురుగులు ఆకులను తింటున్నాయా, లేక కాయలు/కాండంపై ఉన్నాయా?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'stunted-growth':
-    'పంట సరిగా పెరగకపోవడానికి నేల తేమ సమస్య, వేరు సమస్య లేదా పోషక లోపం వంటి అనేక కారణాలు ఉండవచ్చు.\n\n' +
-    'మరింత సరైన సలహా కోసం దయచేసి చెప్పండి: మీ పంట పేరు ఏమిటి మరియు నాటి ఎన్ని రోజులైంది?\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'curl-thrips':
-    'ఆకులు ముడుచుకుపోవడానికి రసం పీల్చే పురుగులు లేదా వైరస్ కారణం కావచ్చు.\n\n' +
-    'మరింత సరైన సలహా కోసం మీ పంట పేరు (మిర్చి, పత్తి, టమాటా మొదలైనవి) చెప్పండి.\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'hopper-sucking':
-    'రసం పీల్చే పురుగులు లేదా దోమ ఆశిస్తే మొక్క బలహీనపడవచ్చు. దయచేసి మీ పంట పేరు చెప్పండి.\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'flower-drop':
-    'పూత రాలడానికి వేడి, నీటి హెచ్చుతగ్గులు లేదా పోషక లోపం కారణం కావచ్చు. దయచేసి మీ పంట పేరు చెప్పండి.\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-  'water-fertilizer':
-    'పంటకు నీరు మరియు ఎరువుల యాజమాన్యం భూమి రకం మరియు పంట దశపై ఆధారపడి ఉంటుంది. దయచేసి మీ పంట పేరు మరియు సమస్యను చెప్పండి.\n\n' +
-    SAFETY_CONSULT_SUFFIX,
-};
-
-const GREETING_KEYWORDS = [
-  'నమస్తే',
-  'నమస్కారం',
-  'హలో',
-  'బాగున్నారా',
-  'సహాయం',
-  'hello',
-  'hi',
-  'namaste',
-  'help',
+const COMPLETION_OPTIONS = [
+  'అవును, మరింత సమాచారం కావాలి',
+  'ప్రభుత్వ వెబ్సైట్లు చూపించండి',
+  'లేదు, ధన్యవాదాలు',
 ];
 
-const GREETING_RESPONSE =
-  'నమస్కారం రైతన్నా! నేను మీ రైతు మిత్రను.\n\n' +
-  'మీ పొలంలో మిర్చి, వరి, పత్తి, మొక్కజొన్న లేదా వేరుశనగ పంటల సమస్యలు, వర్షం/వరద నష్టపరిహారం వివరాలు, లేదా ప్రభుత్వ పథకాల గురించి తెలుగులో అడగండి.';
+const SAVE_TO_NOTES_OPTIONS = ['నోట్స్లో సేవ్ చేయండి', 'అవసరం లేదు'];
 
-const DEFAULT_GENERAL_RESPONSE =
-  'మీరు చెప్పిన వివరాలు స్పష్టంగా లేనందున మరింత వివరాలు కావాలి. దయచేసి మీ పంట పేరు మరియు మీకు ఏ విషయంలో సహాయం కావాలో చెప్పండి:\n' +
-  '1. పంట ఆకులు, పురుగులు లేదా పెరుగుదల సమస్య గురించి తెలుసుకోవాలనుకుంటున్నారా?\n' +
-  '2. వర్షాలు/వరదల వల్ల పంట నష్టం మరియు నష్టపరిహారం గురించి అడుగుతున్నారా?\n' +
-  '3. ప్రభుత్వ సబ్సిడీలు లేదా పథకాల గురించి తెలుసుకోవాలనుకుంటున్నారా?\n\n' +
-  'ప్రస్తుతానికి సమీప రైతు సేవా కేంద్రం (RSK) లేదా స్థానిక వ్యవసాయ అధికారిని సంప్రదించవచ్చు.';
+const OFFICIAL_COMPENSATION_LINKS = [
+  {
+    title: 'AP వ్యవసాయ శాఖ పోర్టల్ (apagrisnet.gov.in)',
+    description: 'రాష్ట్ర ప్రభుత్వ పంట నష్టం ప్రకటనలు, రైతు సేవా కేంద్రం సూచనలు తనిఖీ చేయండి.',
+    url: 'https://www.apagrisnet.gov.in/',
+    type: 'guide',
+  },
+  {
+    title: 'ప్రధానమంత్రి ఫసల్ బీమా యోజన (pmfby.gov.in)',
+    description: 'మీ పంట బీమా నమోదు స్థితి మరియు పంట నష్టం క్లెయిమ్ వివరాలను తనిఖీ చేయండి.',
+    url: 'https://pmfby.gov.in/',
+    type: 'guide',
+  },
+  {
+    title: 'వికాస్‌పీడియా తెలుగు పథకాలు (te.vikaspedia.in)',
+    description: 'రైతుల కోసం ఉన్న ప్రభుత్వ పథకాలు మరియు అర్హత నియమాల గురించి తెలుగులో చదవండి.',
+    url: 'https://te.vikaspedia.in/agriculture/policies-and-schemes',
+    type: 'guide',
+  },
+];
+
+const OFFICIAL_AGRI_LINKS = [
+  {
+    title: 'ఆచార్య ఎన్.జి. రంగా వ్యవసాయ విశ్వవిద్యాలయం (ANGRAU)',
+    description: 'ఆంధ్రప్రదేశ్ పంటల సస్యరక్షణ మరియు అధికారిక వ్యవసాయ సలహాలు చూడండి.',
+    url: 'https://angrau.ac.in/',
+    type: 'guide',
+  },
+  {
+    title: 'వికాస్‌పీడియా / ICAR తెలుగు సమాచారం',
+    description: 'పంటల సాగు పద్ధతులు మరియు తెగుళ్ల నియంత్రణపై ప్రాథమిక సమాచారం చదవండి.',
+    url: 'https://te.vikaspedia.in/agriculture/crop-production',
+    type: 'guide',
+  },
+];
 
 function findBestProfile(text, profiles) {
   let best = null;
@@ -591,409 +152,902 @@ function findBestProfile(text, profiles) {
       best = profile;
     }
   }
-
   return best;
 }
 
+const KNOWN_LOCATION_CHIPS = [
+  'విజయవాడ దగ్గర గన్నవరం',
+  'విజయవాడ గ్రామీణ ప్రాంతం',
+  'అమరావతి ప్రాంతం',
+];
+
 const EXACT_LOCATION_REGEX =
-  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:మండలం|గ్రామం|ఊరు|mandal|village))/i;
-const PREFIX_LOCATION_REGEX =
-  /(?:గ్రామం|ఊరు|మండలం)\s*(?:పేరు)?\s*[:\-]?\s*([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,})/i;
+  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:మండలం|మండలంలో|గ్రామం|గ్రామంలో|ఊరు|ఊర్లో|mandal|village))/i;
 const VAGUE_AREA_REGEX =
-  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:దగ్గర|పక్కన|ప్రాంతం|region|near|around))|(?:విజయవాడ|అమరావతి|vijayawada|amaravati)/i;
+  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:దగ్గర|పక్కన|ప్రాంతం|near|around))|(?:విజయవాడ|అమరావతి|vijayawada|amaravati)/i;
 const ACRES_REGEX =
   /(\d+(?:\.\d+)?|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది|అర)\s*(?:ఎకరాలు|ఎకరాల|ఎకరా|ఎకరం|సెంట్లు|acres?)/i;
 const TIMING_REGEX =
-  /(నిన్న|మొన్న|ఈ రోజు|నేడు|గత వారం|వారం క్రితం|రోజుల క్రితం|నెల క్రితం|రాత్రి|ఇటీవల|ఈ వారం|yesterday|today|last week|days ago|week ago)/i;
+  /(ఈరోజు|ఈ రోజు|నిన్న రాత్రి|నిన్న|మొన్న రాత్రి|మొన్న|గత 2-3 రోజుల్లో|గత వారం|వారం క్రితం|రోజుల క్రితం|ఒక నెల క్రితం|నెల క్రితం|ఇటీవల|ఖచ్చితంగా గుర్తులేదు|yesterday|today|last week)/i;
 
-function extractCompensationDetails(turns, slangId) {
-  const details = {
-    exactLocation: null,
+function getLocationOptionsForRegion(slangId) {
+  if (slangId === 'rayalaseema') {
+    return [
+      'అనంతపురం / ధర్మవరం ప్రాంతం',
+      'కర్నూలు / నంద్యాల ప్రాంతం',
+      'కడప / చిత్తూరు ప్రాంతం',
+      'ఇతర ప్రాంతం',
+    ];
+  }
+  if (slangId === 'uttarandhra') {
+    return [
+      'శ్రీకాకుళం / పాలకొండ ప్రాంతం',
+      'విజయనగరం గ్రామీణ ప్రాంతం',
+      'అనకాపల్లి / విశాఖ గ్రామీణ ప్రాంతం',
+      'ఇతర ప్రాంతం',
+    ];
+  }
+  if (slangId === 'telangana') {
+    return [
+      'వరంగల్ / హనుమకొండ ప్రాంతం',
+      'నల్గొండ / సూర్యాపేట ప్రాంతం',
+      'నిజామాబాద్ / కరీంనగర్ ప్రాంతం',
+      'ఇతర ప్రాంతం',
+    ];
+  }
+  return [
+    'విజయవాడ దగ్గర గన్నవరం',
+    'విజయవాడ గ్రామీణ ప్రాంతం',
+    'అమరావతి ప్రాంతం',
+    'ఇతర ప్రాంతం',
+  ];
+}
+
+export function extractCompensationState(turns, slangId) {
+  const state = {
+    location: null,
     vagueLocation: null,
+    needsCustomLocation: false,
     crop: null,
+    needsCustomCrop: false,
     acres: null,
+    needsCustomAcres: false,
     damageExtent: null,
-    damageTiming: null,
+    damageDate: null,
+    insurance: null,
+    additionalInfoTopic: null,
   };
 
-  // Process oldest to newest so latest explicit corrections win cleanly
-  const chronological = [...turns].reverse();
-
-  for (const rawTurn of chronological) {
-    const raw = (rawTurn || '').trim();
+  for (let i = 0; i < turns.length; i += 1) {
+    const turn = turns[i];
+    const raw = (turn.question || '').trim();
     if (!raw) continue;
+    const prevAssistantAnswer = i > 0 ? turns[i - 1]?.answer || '' : '';
     const normalized = normalizeRegionalExpressions(raw, slangId);
 
-    const exactMatch = raw.match(EXACT_LOCATION_REGEX) || raw.match(PREFIX_LOCATION_REGEX);
-    if (exactMatch?.[1]) {
-      details.exactLocation = exactMatch[0].trim();
-      details.vagueLocation = null;
-    } else if (!details.exactLocation && VAGUE_AREA_REGEX.test(raw)) {
-      details.vagueLocation = raw.match(VAGUE_AREA_REGEX)?.[0] || 'ప్రాంతం';
+    // 1. Location
+    const matchedChip = KNOWN_LOCATION_CHIPS.find((c) => raw.includes(c));
+    const exactMatch = raw.match(EXACT_LOCATION_REGEX);
+    if (matchedChip) {
+      state.location = matchedChip;
+      state.needsCustomLocation = false;
+      state.vagueLocation = null;
+    } else if (raw === 'ఇతర ప్రాంతం') {
+      state.needsCustomLocation = true;
+    } else if (exactMatch) {
+      state.location = exactMatch[0]
+        .replace(/మండలంలో$/, 'మండలం')
+        .replace(/గ్రామంలో$/, 'గ్రామం')
+        .trim();
+      state.needsCustomLocation = false;
+      state.vagueLocation = null;
+    } else if (
+      state.needsCustomLocation ||
+      prevAssistantAnswer.includes('మీ గ్రామం లేదా మండలం పేరు చెప్పండి') ||
+      prevAssistantAnswer.includes('ఏ ప్రాంతంలో ఉంటారు')
+    ) {
+      if (!VAGUE_AREA_REGEX.test(raw) || raw.includes('ప్రాంతం')) {
+        state.location = raw;
+        state.needsCustomLocation = false;
+        state.vagueLocation = null;
+      } else {
+        state.vagueLocation = raw;
+      }
+    } else if (!state.location && VAGUE_AREA_REGEX.test(raw)) {
+      state.vagueLocation = raw;
     }
 
-    const foundCrop = findBestProfile(normalized, CROP_PROFILES);
-    if (foundCrop) {
-      details.crop = foundCrop;
+    // 2. Crop
+    if (raw === 'ఇతర పంట') {
+      state.needsCustomCrop = true;
+    } else {
+      const foundCrop = findBestProfile(normalized, CROP_PROFILES);
+      if (foundCrop) {
+        state.crop = foundCrop;
+        state.needsCustomCrop = false;
+      } else if (
+        state.needsCustomCrop ||
+        prevAssistantAnswer.includes('ఏ పంట దెబ్బతింది')
+      ) {
+        state.crop = { id: 'custom', label: raw };
+        state.needsCustomCrop = false;
+      }
     }
 
-    const acresMatch = raw.match(ACRES_REGEX);
-    if (acresMatch) {
-      details.acres = acresMatch[0].trim();
+    // 3. Acres
+    if (raw === 'వేరే విస్తీర్ణం') {
+      state.needsCustomAcres = true;
+    } else if (raw === '5 ఎకరాలు లేదా అంతకంటే ఎక్కువ') {
+      state.acres = raw;
+      state.needsCustomAcres = false;
+    } else {
+      const acresMatch = raw.match(ACRES_REGEX);
+      if (acresMatch) {
+        state.acres = acresMatch[0].trim();
+        state.needsCustomAcres = false;
+      } else if (
+        state.needsCustomAcres &&
+        /\d/.test(raw)
+      ) {
+        state.acres = raw;
+        state.needsCustomAcres = false;
+      }
     }
 
-    if (/(పూర్తిగా|మొత్తం|పూర్తి|complete|total|100%)/i.test(raw)) {
-      details.damageExtent = 'పూర్తిగా దెబ్బతింది';
-    } else if (/(పాక్షికంగా|సగం|కొంత|కొద్దిగా|partial|half|50%)/i.test(raw)) {
-      details.damageExtent = 'పాక్షికంగా దెబ్బతింది';
+    // 4. Damage extent (explicit phrases so emotional opening still allows extent selection)
+    if (
+      /(మొత్తం పంట నాశనమైంది|మొత్తం పంట దెబ్బతింది|పూర్తి పంట దెబ్బతింది)/i.test(raw)
+    ) {
+      state.damageExtent = 'మొత్తం పంట నాశనమైంది';
+    } else if (/(కొంత భాగం మాత్రమే దెబ్బతింది|పాక్షికంగా|సగం|కొంత భాగం)/i.test(raw)) {
+      state.damageExtent = 'కొంత భాగం మాత్రమే దెబ్బతింది';
+    } else if (/(పంట నీటిలో మునిగిపోయింది|నీటిలో మునిగి)/i.test(raw)) {
+      state.damageExtent = 'పంట నీటిలో మునిగిపోయింది';
+    } else if (/(ఇంకా నష్టం ఎంత జరిగిందో తెలియదు)/i.test(raw)) {
+      state.damageExtent = 'నష్టం అంచనా ఇంకా తెలియదు';
     }
 
+    // 5. Damage date
     const timingMatch = raw.match(TIMING_REGEX);
     if (timingMatch) {
-      details.damageTiming = timingMatch[0].trim();
+      state.damageDate = timingMatch[0].trim();
+    }
+
+    // 6. Crop insurance
+    const askedInsurance = prevAssistantAnswer.includes('బీమా చేయించారా');
+    if (askedInsurance || /(బీమా|ఇన్సూరెన్స్|insurance)/i.test(raw)) {
+      if (/(అవును|ఉంది|చేయించాను|yes)/i.test(raw)) {
+        state.insurance = 'అవును';
+      } else if (/(లేదు|చేయించలేదు|no)/i.test(raw)) {
+        state.insurance = 'లేదు';
+      } else if (/(తెలియదు|గుర్తులేదు|unknown)/i.test(raw)) {
+        state.insurance = 'తెలియదు';
+      }
     }
   }
 
-  return details;
+  return state;
 }
 
-function buildCompensationResponse(
+function handleCompletionOption(raw, activeSummary, links, slangId) {
+  const cleaned = raw.trim();
+
+  if (cleaned === 'అవును, మరింత సమాచారం కావాలి') {
+    const text =
+      'సరే అండీ. మీకు ఇంకా ఏ విషయం గురించి తెలుసుకోవాలనుకుంటున్నారో చెప్పండి లేదా కింద ఒక అంశాన్ని ఎంచుకోండి.';
+    return {
+      text: formatTextInSlang(text, slangId),
+      voiceText: 'సరే అండీ.\nమీకు ఇంకా ఏ సమాచారం కావాలో చెప్పండి.',
+      speakingStyle: SPEECH_STYLES.FRIENDLY,
+      options: [
+        'అవసరమైన పత్రాలు ఏమిటి?',
+        'ప్రభుత్వ వెబ్సైట్లు చూపించండి',
+        'అధికారిని ఏమి అడగాలి?',
+        'లేదు, ధన్యవాదాలు',
+      ],
+      links: [],
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (cleaned === 'ప్రభుత్వ వెబ్సైట్లు చూపించండి') {
+    const text =
+      'అధికారిక ప్రభుత్వ వెబ్సైట్ల వివరాలు కింద ఇచ్చాను. ప్రతి వెబ్సైట్‌లో ఏమి చూడవచ్చో కూడా అక్కడే ఉంది.\n\n' +
+      'ఈ విషయంపై ఇంకా ఏమైనా సహాయం కావాలా?';
+    return {
+      text: formatTextInSlang(text, slangId),
+      voiceText:
+        'అధికారిక వెబ్సైట్ల వివరాలు తెరపై ఇచ్చాను.\nఇంకా ఏమైనా సమాచారం కావాలా?',
+      speakingStyle: SPEECH_STYLES.REASSURING,
+      options: ['అవును, మరింత సమాచారం కావాలి', 'లేదు, ధన్యవాదాలు'],
+      links,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (cleaned === 'అవసరమైన పత్రాలు ఏమిటి?') {
+    const text =
+      'రైతు సేవా కేంద్రం (RSK) లేదా వ్యవసాయ అధికారిని కలిసేటప్పుడు సాధారణంగా ఈ పత్రాలు సిద్ధంగా ఉంచుకోవాలి:\n' +
+      '1. ఆధార్ కార్డు మరియు బ్యాంక్ పాస్‌బుక్\n' +
+      '2. పట్టాదారు పాస్‌బుక్ / భూమి రికార్డులు\n' +
+      '3. ఈ-క్రాప్ (e-Crop) నమోదు వివరాలు మరియు పొలం ఫోటోలు\n\n' +
+      'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+    return {
+      text: formatTextInSlang(text, slangId),
+      voiceText:
+        'ఆధార్, బ్యాంక్ పాస్‌బుక్, భూమి రికార్డులు మరియు పొలం ఫోటోలు సిద్ధంగా ఉంచుకోండి.\nఇంకా ఏమైనా సమాచారం కావాలా?',
+      speakingStyle: SPEECH_STYLES.REASSURING,
+      options: COMPLETION_OPTIONS,
+      links: [],
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (cleaned === 'అధికారిని ఏమి అడగాలి?') {
+    const text =
+      'మీరు రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారిని ఈ ప్రశ్నలు అడగవచ్చు:\n' +
+      '1. నా పంట ఈ-క్రాప్ (e-Crop)లో సరిగ్గా నమోదై ఉందా?\n' +
+      '2. నా పొలంలో నష్ట అంచనా పరిశీలన ఎప్పుడు జరుగుతుంది?\n' +
+      '3. ప్రస్తుత ప్రభుత్వ మార్గదర్శకాల ప్రకారం నాకు ఏ సహాయానికి అర్హత ఉంది?\n\n' +
+      'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+    return {
+      text: formatTextInSlang(text, slangId),
+      voiceText:
+        'ఈ-క్రాప్ నమోదు మరియు పొలం పరిశీలన ఎప్పుడు ఉంటుందో అధికారిని అడగండి.\nఇంకా ఏమైనా సమాచారం కావాలా?',
+      speakingStyle: SPEECH_STYLES.REASSURING,
+      options: COMPLETION_OPTIONS,
+      links: [],
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (cleaned === 'లేదు, ధన్యవాదాలు') {
+    const text = 'సరే. మీ సంభాషణను నోట్స్లో భద్రపరచుకోవాలనుకుంటున్నారా?';
+    return {
+      text: formatTextInSlang(text, slangId),
+      voiceText: 'సరే!\nమీ సంభాషణను నోట్స్లో భద్రపరచుకోవాలనుకుంటున్నారా?',
+      speakingStyle: SPEECH_STYLES.ENCOURAGING,
+      options: SAVE_TO_NOTES_OPTIONS,
+      links: [],
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (cleaned === 'నోట్స్లో సేవ్ చేయండి') {
+    const text = 'మీ సంభాషణ నోట్స్లో విజయవంతంగా సేవ్ అయింది.';
+    return {
+      text: formatTextInSlang(text, slangId),
+      voiceText:
+        'సరే! మీ సంభాషణను నోట్స్లో భద్రపరిచాను.\nఇంకా ఏమైనా సహాయం కావాలంటే ఎప్పుడైనా అడగండి.',
+      speakingStyle: SPEECH_STYLES.ENCOURAGING,
+      options: [],
+      links: [],
+      isConversationComplete: true,
+      shouldSaveToNotes: true,
+    };
+  }
+
+  if (cleaned === 'అవసరం లేదు') {
+    const text =
+      'సరే అండీ! మీకు ఎప్పుడైనా సహాయం కావాలంటే మళ్లీ మాట్లాడండి. ధన్యవాదాలు.';
+    return {
+      text: formatTextInSlang(text, slangId),
+      voiceText:
+        'సరే అండీ! మళ్లీ సహాయం కావాలంటే ఎప్పుడైనా మాట్లాడండి.\nధన్యవాదాలు!',
+      speakingStyle: SPEECH_STYLES.ENCOURAGING,
+      options: [],
+      links: [],
+      isConversationComplete: true,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  return null;
+}
+
+function buildCompensationTurn(
   farmerMessage,
   conversationHistory,
   slangId,
   hasDiseaseSecondary
 ) {
-  const pastCompensationQuestions = conversationHistory
-    .filter((entry) => entry.intent === INTENTS.CROP_LOSS_COMPENSATION)
-    .map((entry) => entry.question || '');
+  const turns = [...conversationHistory, { question: farmerMessage }];
+  const state = extractCompensationState(turns, slangId);
 
-  const allTurns = [farmerMessage, ...pastCompensationQuestions];
-  const details = extractCompensationDetails(allTurns, slangId);
+  const collectedSummary = {
+    crop: state.crop?.label || '',
+    location: state.location || '',
+    acres: state.acres || '',
+    damageExtent: state.damageExtent || '',
+    damageDate: state.damageDate || '',
+    insurance: state.insurance || '',
+  };
 
-  const summaryParts = [];
-  if (details.crop) summaryParts.push(`పంట: ${details.crop.label}`);
-  if (details.exactLocation) summaryParts.push(`గ్రామం/మండలం: ${details.exactLocation}`);
-  if (details.acres) summaryParts.push(`విస్తీర్ణం: ${details.acres}`);
-  if (details.damageExtent) summaryParts.push(`నష్టం స్థాయి: ${details.damageExtent}`);
-  if (details.damageTiming) summaryParts.push(`సమయం: ${details.damageTiming}`);
-
-  let nextQuestion = '';
-  if (!details.exactLocation) {
-    nextQuestion = details.vagueLocation
-      ? 'మీ ఖచ్చితమైన గ్రామం లేదా మండలం పేరు చెప్పగలరా?'
-      : 'మీ గ్రామం, మండలం ఏది?';
-  } else if (!details.crop) {
-    nextQuestion =
-      'ఏ పంట దెబ్బతింది? (ఉదాహరణకు: వరి, మిర్చి, పత్తి, మొక్కజొన్న లేదా వేరుశనగ)';
-  } else if (!details.acres) {
-    nextQuestion = `${details.exactLocation}లో మీ ${details.crop.label} పంట ఎంత ఎకరాల్లో దెబ్బతింది?`;
-  } else if (!details.damageExtent) {
-    nextQuestion =
-      'పంట పూర్తిగా దెబ్బతిందా, లేక పాక్షికంగా (కొంత భాగం) దెబ్బతిందా?';
-  } else if (!details.damageTiming) {
-    nextQuestion =
-      'ఈ నష్టం సుమారు ఎప్పుడు జరిగింది? (ఉదాహరణకు: నిన్న, మొన్న లేదా గత వారం)';
+  // Check if user selected one of the completion/post-guidance options
+  const completionResult = handleCompletionOption(
+    farmerMessage,
+    collectedSummary,
+    OFFICIAL_COMPENSATION_LINKS,
+    slangId
+  );
+  if (completionResult) {
+    return {
+      ...completionResult,
+      cropLabel: state.crop?.label || 'పంట నష్టపరిహారం',
+      collectedSummary,
+    };
   }
 
-  const lines = [];
+  const cropText = state.crop ? `${state.crop.label} ` : '';
+  const cropLabel = state.crop?.label || 'పంట నష్టపరిహారం';
 
-  if (pastCompensationQuestions.length === 0) {
-    lines.push(
-      'మీ పంట నష్టం గురించి విన్నాను. ప్రకృతి వైపరీత్యాల వల్ల పంట దెబ్బతిన్నప్పుడు ప్రభుత్వ నష్టపరిహారం లేదా బీమా సహాయం అధికారిక అంచనా ప్రకారం మాత్రమే నిర్ణయించబడుతుంది.'
-    );
-  } else {
-    lines.push('మీరు చెప్పిన వివరాలు నమోదు చేసుకున్నాను.');
+  // Dynamic Question 1: Location
+  if (!state.location) {
+    if (state.needsCustomLocation) {
+      const msg = 'దయచేసి మీ ఖచ్చితమైన గ్రామం లేదా మండలం పేరు చెప్పండి లేదా టైప్ చేయండి.';
+      return {
+        text: formatTextInSlang(msg, slangId),
+        voiceText: msg,
+        cropLabel,
+        options: [],
+        links: [],
+        collectedSummary,
+        isConversationComplete: false,
+        shouldSaveToNotes: false,
+      };
+    }
+
+    const intro =
+      turns.length === 1
+        ? `అయ్యో! మీ ${cropText}పంట దెబ్బతిందా? బాధగా ఉంది.\nసరే, మీకు ఏమైనా ప్రభుత్వ సహాయం అందే అవకాశం ఉందో చూద్దాం.\n\n`
+        : 'సరే, మీ ఖచ్చితమైన ప్రాంతాన్ని ఎంచుకోండి.\n\n';
+    const question = 'మీరు ఏ ప్రాంతంలో ఉంటారు?';
+    const full = `${intro}${question}`;
+
+    return {
+      text: formatTextInSlang(full, slangId),
+      voiceText:
+        turns.length === 1
+          ? `అయ్యో! మీ ${cropText}పంట దెబ్బతిందా? బాధగా ఉంది.\nసరే, మీకు ఏమైనా ప్రభుత్వ సహాయం అందే అవకాశం ఉందో చూద్దాం.\nమీరు ఏ ప్రాంతంలో ఉంటారు?`
+          : 'ఒక విషయం చెప్పండి.\nమీరు ఏ ప్రాంతంలో ఉంటారు?',
+      speakingStyle:
+        turns.length === 1 ? SPEECH_STYLES.EMPATHETIC : SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: getLocationOptionsForRegion(slangId),
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
   }
 
-  if (summaryParts.length > 0) {
-    lines.push(`ఇప్పటివరకు అందిన వివరాలు: ${summaryParts.join(' | ')}`);
+  // Dynamic Question 2: Crop (if still unknown)
+  if (!state.crop) {
+    if (state.needsCustomCrop) {
+      const msg = 'దయచేసి దెబ్బతిన్న పంట పేరు చెప్పండి లేదా టైప్ చేయండి.';
+      return {
+        text: formatTextInSlang(msg, slangId),
+        voiceText: msg,
+        speakingStyle: SPEECH_STYLES.CURIOUS,
+        cropLabel,
+        options: [],
+        links: [],
+        collectedSummary,
+        isConversationComplete: false,
+        shouldSaveToNotes: false,
+      };
+    }
+    const msg = 'సరే. ఏ పంట దెబ్బతింది?';
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: 'సరే.\nఏ పంట దెబ్బతింది?',
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: ['వరి', 'మిర్చి', 'పత్తి', 'మొక్కజొన్న', 'వేరుశనగ', 'ఇతర పంట'],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
   }
 
-  if (nextQuestion) {
-    lines.push(nextQuestion);
-  } else {
-    lines.push(
-      'ధన్యవాదాలు రైతన్నా! పై వివరాలతో పాటు ఆధార్ కార్డు, పట్టాదారు పాస్‌బుక్, బ్యాంక్ పాస్‌బుక్, ఈ-క్రాప్ (e-Crop) వివరాలు మరియు దెబ్బతిన్న పొలం ఫోటోలు తీసుకొని వెంటనే మీ సమీప రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారికి తెలియజేయండి.'
-    );
+  // Dynamic Question 3: Affected Acres
+  if (!state.acres) {
+    if (state.needsCustomAcres) {
+      const msg = 'దయచేసి మీ పంట ఎంత ఎకరాల్లో దెబ్బతిందో చెప్పండి లేదా టైప్ చేయండి.';
+      return {
+        text: formatTextInSlang(msg, slangId),
+        voiceText: msg,
+        speakingStyle: SPEECH_STYLES.CURIOUS,
+        cropLabel,
+        options: [],
+        links: [],
+        collectedSummary,
+        isConversationComplete: false,
+        shouldSaveToNotes: false,
+      };
+    }
+    const msg = `సరే, ${state.location}.\nమీ ${cropText}పంట ఎంత విస్తీర్ణంలో దెబ్బతింది?`;
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: [
+        '1 ఎకరం',
+        '2 ఎకరాలు',
+        '3 ఎకరాలు',
+        '5 ఎకరాలు లేదా అంతకంటే ఎక్కువ',
+        'వేరే విస్తీర్ణం',
+      ],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
   }
 
-  if (hasDiseaseSecondary) {
-    lines.push(
-      'గమనిక: మీరు ఆకులపై మచ్చల గురించి కూడా ప్రస్తావించారు. పంట నష్టం వివరాల తర్వాత, ఆకుల మచ్చల గురించి విడిగా అడిగితే దానికి తగిన ప్రాథమిక జాగ్రత్తలు విడిగా తెలియజేస్తాను.'
-    );
+  // Dynamic Question 4: Damage Extent
+  if (!state.damageExtent) {
+    const msg = `సరే, ${state.acres}.\nపంట ఎంతవరకు దెబ్బతింది?`;
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: [
+        'మొత్తం పంట నాశనమైంది',
+        'కొంత భాగం మాత్రమే దెబ్బతింది',
+        'పంట నీటిలో మునిగిపోయింది',
+        'ఇంకా నష్టం ఎంత జరిగిందో తెలియదు',
+      ],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
   }
 
-  lines.push(COMPENSATION_DISCLAIMER);
+  // Dynamic Question 5: Damage Date
+  if (!state.damageDate) {
+    const msg = 'అర్థమైంది.\nఈ నష్టం ఎప్పుడు జరిగింది?';
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: [
+        'ఈరోజు',
+        'నిన్న',
+        'గత 2-3 రోజుల్లో',
+        'గత వారం',
+        'ఒక నెల క్రితం',
+        'ఖచ్చితంగా గుర్తులేదు',
+      ],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  // Dynamic Question 6: Crop Insurance
+  if (!state.insurance) {
+    const ack =
+      state.acres && state.crop
+        ? `మీ ${state.acres} ${state.crop.label} పంట నష్టం వివరాలు తీసుకున్నాను. ముందుగా మీ పంటకు బీమా ఉందో లేదో తెలుసుకుందాం.\n\n`
+        : '';
+    const msg = `${ack}మీ పంటకు బీమా చేయించారా?`;
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText:
+        state.acres && state.crop
+          ? `మీ ${state.acres} ${state.crop.label} పంట వివరాలు తీసుకున్నాను.\nమీ పంటకు బీమా చేయించారా?`
+          : 'మీ పంటకు బీమా చేయించారా?',
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: ['అవును', 'లేదు', 'తెలియదు'],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  // All key details collected -> Give specific next steps + official links + completion check
+  const insuranceGuidance =
+    state.insurance === 'అవును'
+      ? 'మీకు పంట బీమా ఉన్నందున, బీమా సంస్థకు మరియు వ్యవసాయ అధికారికి వెంటనే సమాచారం ఇవ్వండి.'
+      : state.insurance === 'తెలియదు'
+        ? 'మీ పంటకు ఈ-క్రాప్ (e-Crop) లేదా బ్యాంక్ రుణం ద్వారా బీమా వర్తిస్తుందో లేదో రైతు సేవా కేంద్రంలో తనిఖీ చేయించుకోండి.'
+        : 'బీమా లేకపోయినా, ప్రభుత్వ విపత్తు సహాయ నిబంధనల కింద పేరు నమోదు కోసం అధికారిని సంప్రదించండి.';
+
+  const diseaseOffer = hasDiseaseSecondary
+    ? '\n\nఅలాగే మీరు చెప్పిన ఆకుల మచ్చల గురించి విడిగా సలహా కావాలంటే, ఈ తర్వాత ఆకుల మచ్చల గురించి అడగండి.'
+    : '';
+
+  const text =
+    `మీ ${state.location} ప్రాంతంలోని ${state.acres} ${state.crop.label} పంట నష్టం వివరాల ఆధారంగా మీరు వెంటనే చేయవలసినవి:\n\n` +
+    '1. ఎక్కడికి వెళ్లాలి: మీ సమీప రైతు సేవా కేంద్రం (RSK), మండల వ్యవసాయ అధికారి (MAO) లేదా గ్రామ రెవెన్యూ అధికారి (VRO) వద్దకు వెళ్లండి.\n' +
+    '2. అధికారిని ఏమి అడగాలి: "నా పంట ఈ-క్రాప్‌ (e-Crop)లో నమోదై ఉందా?", "క్షేత్ర స్థాయి నష్ట అంచనా ఎప్పుడు చేస్తారు?" అని అడగండి.\n' +
+    `3. బీమా సమాచారం: ${insuranceGuidance}\n` +
+    '4. తీసుకెళ్లాల్సిన పత్రాలు: ఆధార్ కార్డు, పట్టాదారు పాస్‌బుక్, బ్యాంక్ పాస్‌బుక్ మరియు దెబ్బతిన్న పొలం ఫోటోలు.\n\n' +
+    'గమనిక: నష్టపరిహారం మొత్తం మరియు అర్హత ప్రభుత్వ నిబంధనలు, అధికారిక పరిశీలనపై ఆధారపడి ఉంటాయి.' +
+    diseaseOffer +
+    '\n\nమీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+
+  const voiceText =
+    `సరే! మీరు చెప్పిన వివరాల ఆధారంగా తదుపరి చేయాల్సిన పనులు తెరపై ఇచ్చాను.\n` +
+    `వెంటనే సమీప రైతు సేవా కేంద్రాన్ని కలిసి, ఈ-క్రాప్ మరియు పొలం పరిశీలన గురించి అడగండి.\n` +
+    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
 
   return {
-    text: lines.join('\n\n'),
-    cropLabel: details.crop?.label || 'పంట నష్టపరిహారం',
-    cropObj: details.crop,
-    details,
+    text: formatTextInSlang(text, slangId),
+    voiceText,
+    speakingStyle: SPEECH_STYLES.REASSURING,
+    cropLabel,
+    options: COMPLETION_OPTIONS,
+    links: OFFICIAL_COMPENSATION_LINKS,
+    collectedSummary,
+    isConversationComplete: false,
+    shouldSaveToNotes: false,
   };
 }
 
-function buildGovernmentSchemesResponse(matchedCrop, slangId) {
+function buildGovernmentSchemesTurn(farmerMessage, conversationHistory, slangId) {
+  const turns = [...conversationHistory, { question: farmerMessage }];
+  const normalized = normalizeRegionalExpressions(farmerMessage, slangId);
+  const matchedCrop =
+    findBestProfile(normalized, CROP_PROFILES) ||
+    turns
+      .map((t) =>
+        findBestProfile(normalizeRegionalExpressions(t.question || '', slangId), CROP_PROFILES)
+      )
+      .find(Boolean);
+
+  const collectedSummary = { crop: matchedCrop?.label || 'ప్రభుత్వ పథకాలు' };
+
+  const completionResult = handleCompletionOption(
+    farmerMessage,
+    collectedSummary,
+    OFFICIAL_COMPENSATION_LINKS,
+    slangId
+  );
+  if (completionResult) {
+    return {
+      ...completionResult,
+      cropLabel: matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
+      collectedSummary,
+    };
+  }
+
+  const SCHEME_TYPES = [
+    'విత్తన సబ్సిడీ',
+    'పంట బీమా',
+    'ఆర్థిక సహాయ పథకం',
+    'యంత్ర పరికరాల సబ్సిడీ',
+  ];
+
+  const selectedSchemeType = turns
+    .map((t) => SCHEME_TYPES.find((s) => (t.question || '').includes(s)))
+    .find(Boolean);
+
+  if (!selectedSchemeType) {
+    const cropPrefix = matchedCrop ? `${matchedCrop.label} పంటకు సంబంధించి ` : '';
+    const msg = `${cropPrefix}మీరు ఏ ప్రభుత్వ పథకం లేదా సబ్సిడీ గురించి తెలుసుకోవాలనుకుంటున్నారు?`;
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel: matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
+      options: SCHEME_TYPES,
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
   const regionMeta = getSlangMeta(slangId);
-  const cropLine = matchedCrop
-    ? `${matchedCrop.label} పంటకు మరియు రైతులకు సంబంధించి`
-    : 'రైతుల కోసం';
-
   const text =
-    `${cropLine} ప్రభుత్వ పథకాలు, విత్తన/యంత్ర సబ్సిడీలు లేదా పంట బీమా వివరాలు ప్రస్తుత ప్రభుత్వ ఉత్తర్వులు, సీజన్ మరియు జిల్లా మార్గదర్శకాలపై ఆధారపడి ఉంటాయి.\n\n` +
-    'నేను ఖచ్చితమైన సబ్సిడీ శాతం, మొత్తం లేదా చివరి తేదీలను ముందే చెప్పలేను — కానీ మీరు అర్హత తనిఖీ చేసుకోవడానికి ఇవి సిద్ధంగా ఉంచుకోండి:\n' +
-    '1. ఆధార్ కార్డు మరియు బ్యాంక్ ఖాతా వివరాలు.\n' +
-    '2. పట్టాదారు పాస్‌బుక్ / భూమి రికార్డులు మరియు ఈ-క్రాప్ (e-Crop) నమోదు వివరాలు.\n' +
-    `3. మీ ${regionMeta.stateLabel} పరిధిలోని సమీప రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారిని కలిసి ప్రస్తుతం అమలులో ఉన్న పథకాలు మరియు దరఖాస్తు విధానం తెలుసుకోండి.\n\n` +
-    'మీరు ఏ సహాయం గురించి అడుగుతున్నారు — విత్తన సబ్సిడీనా, పంట బీమానా, లేక ఆర్థిక సహాయ పథకమా?';
+    `${selectedSchemeType} వివరాలు ప్రస్తుత ప్రభుత్వ ఉత్తర్వులు మరియు జిల్లా నిబంధనలపై ఆధారపడి ఉంటాయి. నేను ఖచ్చితమైన సబ్సిడీ శాతం లేదా గడువు తేదీలను ముందే చెప్పలేను.\n\n` +
+    'మీరు చేయవలసినవి:\n' +
+    `1. మీ ${regionMeta.stateLabel} పరిధిలోని సమీప రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారిని సంప్రదించండి.\n` +
+    '2. ఆధార్ కార్డు, పట్టాదారు పాస్‌బుక్, బ్యాంక్ పాస్‌బుక్ మరియు ఈ-క్రాప్ (e-Crop) వివరాలు సిద్ధంగా ఉంచుకోండి.\n' +
+    '3. ప్రస్తుతం దరఖాస్తులు ఎప్పుడు, ఎలా స్వీకరిస్తున్నారో అధికారి వద్ద నిర్ధారించుకోండి.\n\n' +
+    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
 
-  return text;
+  const voiceText =
+    `${selectedSchemeType} వివరాలు ప్రస్తుత ప్రభుత్వ నిబంధనలపై ఆధారపడి ఉంటాయి.\nసరైన సమాచారం కోసం సమీప రైతు సేవా కేంద్రాన్ని సంప్రదించండి.\nమీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?`;
+
+  return {
+    text: formatTextInSlang(text, slangId),
+    voiceText,
+    speakingStyle: SPEECH_STYLES.REASSURING,
+    cropLabel: matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
+    options: COMPLETION_OPTIONS,
+    links: OFFICIAL_COMPENSATION_LINKS,
+    collectedSummary,
+    isConversationComplete: false,
+    shouldSaveToNotes: false,
+  };
 }
 
-function getRegionalContextNote(slangId) {
-  const meta = getSlangMeta(slangId);
-  if (slangId === 'rayalaseema') {
-    return `${meta.slangLabel} ప్రాంతీయ సూచన: వర్షాధార మరియు పొడి నేలల్లో తేమ హెచ్చుతగ్గులను గమనిస్తూ ఉండండి.`;
-  }
-  if (slangId === 'coastal') {
-    return `${meta.slangLabel} ప్రాంతీయ సూచన: కాలువ నీటి పొలాల్లో మురుగునీరు నిల్వ ఉండకుండా జాగ్రత్త తీసుకోండి.`;
-  }
-  if (slangId === 'uttarandhra') {
-    return `${meta.slangLabel} ప్రాంతీయ సూచన: వర్షాల తర్వాత మడిలో అదనపు నీటిని బయటకు పంపడం ముఖ్యం.`;
-  }
-  if (slangId === 'telangana') {
-    return `${meta.slangLabel} ప్రాంతీయ సూచన: నేల తేమ మరియు వాతావరణ మార్పులను బట్టి నీటి తడులు చూసుకోండి.`;
-  }
-  return '';
-}
+function buildCropDiseaseTurn(farmerMessage, conversationHistory, slangId) {
+  const turns = [...conversationHistory, { question: farmerMessage }];
+  const diseaseTurns = turns.filter(
+    (t) => !t.intent || t.intent === INTENTS.CROP_DISEASE
+  );
 
-const SYMPTOM_VISUAL_QUERIES = {
-  yellowing: 'ఆకులు పసుపు రంగు కారణాలు యాజమాన్యం',
-  'stunted-growth': 'పంట పెరుగుదల లోపం యాజమాన్యం',
-  'curl-thrips': 'ఆకు ముడత జిగురు అట్టలు యాజమాన్యం',
-  'hopper-sucking': 'దోమ పోటు రసం పీల్చే పురుగుల యాజమాన్యం',
-  'borer-worm': 'పురుగు నివారణ లింగాకర్షక బుట్టలు',
-  'spots-blight': 'ఆకు మచ్చ తెగులు యాజమాన్యం',
-  'wilt-rot': 'వాడు తెగులు ఆకులు ఎండిపోవడం యాజమాన్యం',
-  'flower-drop': 'పూత పిందె రాలడం యాజమాన్యం',
-  'water-fertilizer': 'నీరు ఎరువుల యాజమాన్యం',
-};
+  let matchedCrop = null;
+  let matchedSymptom = null;
+  let leafSpread = null;
+  let fieldCondition = null;
 
-function buildVisualReferenceLinks(intent, matchedCrop, matchedSymptom) {
-  if (intent === INTENTS.CROP_LOSS_COMPENSATION || intent === INTENTS.GOVERNMENT_SCHEMES) {
-    return [
-      {
-        title: 'ఆంధ్రప్రదేశ్ వ్యవసాయ శాఖ (AP Agriculture Portal)',
-        url: 'https://www.apagrisnet.gov.in/',
-        type: 'guide',
-      },
-      {
-        title: 'పీఎం కిసాన్ / రైతు ప్రభుత్వ పోర్టల్ (PM-KISAN)',
-        url: 'https://pmkisan.gov.in/',
-        type: 'guide',
-      },
-      {
-        title: 'పంట బీమా మరియు ప్రభుత్వ పథకాల సమాచారం (Vikaspedia తెలుగు)',
-        url: 'https://te.vikaspedia.in/agriculture/policies-and-schemes',
-        type: 'guide',
-      },
-    ];
+  for (const t of diseaseTurns) {
+    const q = (t.question || '').trim();
+    const norm = normalizeRegionalExpressions(q, slangId);
+    const c = findBestProfile(norm, CROP_PROFILES);
+    const s = findBestProfile(norm, SYMPTOM_PROFILES);
+    if (c) matchedCrop = c;
+    if (s) matchedSymptom = s;
+
+    if (/(కింది ఆకులపై|పై చిగుర్ల|మొత్తం మొక్కపై|ఆకులు ముడుచుకుంటున్నాయి)/i.test(q)) {
+      leafSpread = q;
+    }
+    if (/(నేల తడిగా|నేల ఎండిపోయి|చిన్న పురుగులు|తెలియదు)/i.test(q)) {
+      fieldCondition = q;
+    }
   }
 
-  const cropName = matchedCrop?.label || 'పంట';
-  const symptomQuery = matchedSymptom
-    ? SYMPTOM_VISUAL_QUERIES[matchedSymptom.id]
-    : 'పంట సస్యరక్షణ యాజమాన్యం';
+  const collectedSummary = {
+    crop: matchedCrop?.label || '',
+    symptom: matchedSymptom?.label || '',
+    spread: leafSpread || '',
+    fieldCondition: fieldCondition || '',
+  };
 
-  const searchQuery = encodeURIComponent(`${cropName} ${symptomQuery} తెలుగు`);
-
-  return [
+  const cropLabel = matchedCrop?.label || 'పంట సమస్య';
+  const cropSearchName = matchedCrop?.label || 'పంట';
+  const diseaseLinks = [
     {
-      title: `${cropName} సమస్యపై వీడియో చూడండి (YouTube తెలుగు)`,
-      url: `https://www.youtube.com/results?search_query=${searchQuery}`,
+      title: `${cropSearchName} సమస్యపై వీడియో చూడండి (YouTube తెలుగు)`,
+      description: 'ఇలాంటి లక్షణాలను గుర్తించి సురక్షితంగా జాగ్రత్తలు తీసుకోవడం ఎలాగో చూడండి.',
+      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(
+        `${cropSearchName} ${matchedSymptom?.label || 'సస్యరక్షణ'} తెలుగు`
+      )}`,
       type: 'video',
     },
-    {
-      title: 'ఆచార్య ఎన్.జి. రంగా వ్యవసాయ విశ్వవిద్యాలయం (ANGRAU)',
-      url: 'https://angrau.ac.in/',
-      type: 'guide',
-    },
-    {
-      title: 'తెలుగు వ్యవసాయ సమాచారం (Vikaspedia / ICAR)',
-      url: 'https://te.vikaspedia.in/agriculture/crop-production',
-      type: 'guide',
-    },
+    ...OFFICIAL_AGRI_LINKS,
   ];
+
+  const completionResult = handleCompletionOption(
+    farmerMessage,
+    collectedSummary,
+    diseaseLinks,
+    slangId
+  );
+  if (completionResult) {
+    return {
+      ...completionResult,
+      cropLabel,
+      collectedSummary,
+    };
+  }
+
+  if (!matchedCrop) {
+    const msg =
+      'మీ పంట సమస్య గురించి అర్థమైంది. మరింత సరైన సలహా ఇవ్వడానికి దయచేసి మీ పంట పేరు చెప్పండి.';
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      cropLabel,
+      options: ['వరి', 'మిర్చి', 'పత్తి', 'మొక్కజొన్న', 'వేరుశనగ'],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (!matchedSymptom) {
+    const msg = `${matchedCrop.label} పంటలో మీకు ఏ మార్పు కనిపిస్తోంది?`;
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      cropLabel,
+      options: [
+        'ఆకులు పసుపుగా మారుతున్నాయి',
+        'ఆకులపై మచ్చలు ఉన్నాయి',
+        'మొక్క వాడిపోతోంది / ఎండిపోతోంది',
+        'పురుగులు కనిపిస్తున్నాయి',
+      ],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  // Turn 1 with crop + symptom: short acknowledgement + one follow-up question
+  if (!leafSpread) {
+    const msg =
+      `అలానా? మీ ${matchedCrop.label} పంటలో ${matchedSymptom.label} కనిపిస్తున్నాయా?\n` +
+      'ఒక చిన్న విషయం చెప్పండి. ఇది ఎక్కువగా మొక్కలో ఎక్కడ కనిపిస్తోంది?';
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: [
+        'కింది ఆకులపై',
+        'పై చిగుర్ల ఆకులపై',
+        'మొత్తం మొక్కపై',
+        'ఆకులు ముడుచుకుంటున్నాయి',
+      ],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  if (!fieldCondition) {
+    const msg = 'అర్థమైంది.\nపొలంలో నేల పరిస్థితి మరియు ఆకుల అడుగు భాగం ఎలా ఉంది?';
+    return {
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      speakingStyle: SPEECH_STYLES.CURIOUS,
+      cropLabel,
+      options: [
+        'నేల తడిగా / నీరు నిల్వ ఉంది',
+        'నేల బాగా ఎండిపోయి ఉంది',
+        'ఆకుల కింద చిన్న పురుగులు ఉన్నాయి',
+        'తెలియదు',
+      ],
+      links: [],
+      collectedSummary,
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
+
+  // Final cautious safe guidance + links + completion prompt
+  const text =
+    `మీ ${matchedCrop.label} పంట వివరాల ఆధారంగా (${matchedSymptom.label}, ${leafSpread}, ${fieldCondition}) ప్రాథమిక జాగ్రత్తలు:\n\n` +
+    '1. పొలంలో ఎక్కువ నీరు నిల్వ ఉంటే బయటకు పంపండి; నేల ఎండిపోయి ఉంటే ఉదయం లేదా సాయంత్రం తేలికపాటి తడి ఇవ్వండి.\n' +
+    '2. తీవ్రంగా దెబ్బతిన్న ఆకులను వేరు చేసి పొలం బయట పడేయండి మరియు కలుపు శుభ్రం చేయండి.\n' +
+    '3. ఖచ్చితమైన నిర్ధారణ మరియు సురక్షిత మందు/ఎరువు మోతాదు కోసం సమీప రైతు సేవా కేంద్రం (RSK) లేదా స్థానిక వ్యవసాయ అధికారికి ఆకును చూపించండి.\n\n' +
+    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+
+  const voiceText =
+    `సరే అండీ. పొలంలో నీటి నిల్వ లేకుండా చూసి, దెబ్బతిన్న ఆకులను వేరు చేయండి.\n` +
+    'ఖచ్చితమైన మందు మోతాదు కోసం సమీప రైతు సేవా కేంద్రంలో ఆకును చూపించడం మంచిది.\n' +
+    'మీకు ఈ విషయంపై ఇంకా ఏమైనా సమాచారం కావాలా?';
+
+  return {
+    text: formatTextInSlang(text, slangId),
+    voiceText,
+    speakingStyle: SPEECH_STYLES.CAUTIOUS,
+    cropLabel,
+    options: COMPLETION_OPTIONS,
+    links: diseaseLinks,
+    collectedSummary,
+    isConversationComplete: false,
+    shouldSaveToNotes: false,
+  };
 }
 
 /**
- * Generates intent-classified, regional-slang-adapted Telugu agricultural guidance,
- * preserving standard Telugu `voiceText` and free official/educational links.
+ * Generates interactive multi-turn agricultural advice, suggested answer chips,
+ * concise spoken Telugu text, official links, and structured summary for Notes.
  */
 export function getAgriculturalAdviceWithMeta(
   farmerMessage,
   conversationHistory = [],
   slangId = 'coastal'
 ) {
-  const normalized = normalizeRegionalExpressions(farmerMessage, slangId);
+  const cleaned = (farmerMessage || '').trim();
+  const normalized = normalizeRegionalExpressions(cleaned, slangId);
   const { primaryIntent, secondaryIntents } = classifyAgriculturalIntent(
     normalized,
     conversationHistory
   );
 
-  const finalize = (
-    standardText,
-    cropLabel,
-    cropObj,
-    symptomObj,
-    includeRegionHint = false
-  ) => {
-    const regionHint = includeRegionHint ? getRegionalContextNote(slangId) : '';
-    const fullStandard = regionHint
-      ? `${standardText}\n\n${regionHint}`
-      : standardText;
+  if (!cleaned) {
+    const msg =
+      'దయచేసి మీ పంట సమస్య లేదా మీకు కావలసిన సమాచారాన్ని తెలుగులో చెప్పండి.';
+    return {
+      intent: INTENTS.GENERAL_AGRICULTURE,
+      secondaryIntents: [],
+      text: formatTextInSlang(msg, slangId),
+      voiceText: msg,
+      cropLabel: 'సాధారణ సలహా',
+      options: [],
+      links: [],
+      collectedSummary: {},
+      isConversationComplete: false,
+      shouldSaveToNotes: false,
+    };
+  }
 
+  if (primaryIntent === INTENTS.CROP_LOSS_COMPENSATION) {
+    const result = buildCompensationTurn(
+      cleaned,
+      conversationHistory,
+      slangId,
+      secondaryIntents.includes(INTENTS.CROP_DISEASE)
+    );
     return {
       intent: primaryIntent,
       secondaryIntents,
-      text: formatTextInSlang(fullStandard, slangId),
-      voiceText: fullStandard,
-      cropLabel,
-      links: buildVisualReferenceLinks(primaryIntent, cropObj, symptomObj),
+      ...result,
     };
-  };
-
-  if (!normalized) {
-    return finalize(DEFAULT_GENERAL_RESPONSE, 'సాధారణ సలహా', null, null);
   }
 
-  // 1. CROP_LOSS_COMPENSATION flow (highest priority for rain/flood/drought/compensation)
-  if (primaryIntent === INTENTS.CROP_LOSS_COMPENSATION) {
-    const hasDiseaseSecondary = secondaryIntents.includes(INTENTS.CROP_DISEASE);
-    const comp = buildCompensationResponse(
-      farmerMessage,
-      conversationHistory,
-      slangId,
-      hasDiseaseSecondary
-    );
-    return finalize(comp.text, comp.cropLabel, comp.cropObj, null, false);
-  }
-
-  let matchedCrop = findBestProfile(normalized, CROP_PROFILES);
-
-  // 2. GOVERNMENT_SCHEMES flow
   if (primaryIntent === INTENTS.GOVERNMENT_SCHEMES) {
-    const schemeText = buildGovernmentSchemesResponse(matchedCrop, slangId);
-    return finalize(
-      schemeText,
-      matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
-      matchedCrop,
-      null,
-      false
+    const result = buildGovernmentSchemesTurn(
+      cleaned,
+      conversationHistory,
+      slangId
     );
+    return {
+      intent: primaryIntent,
+      secondaryIntents,
+      ...result,
+    };
   }
 
-  // 3. CROP_DISEASE flow
   if (primaryIntent === INTENTS.CROP_DISEASE) {
-    let matchedSymptom = findBestProfile(normalized, SYMPTOM_PROFILES);
-
-    // Only recall crop/symptom context from prior CROP_DISEASE turns
-    const diseaseHistory = conversationHistory.filter(
-      (entry) => !entry.intent || entry.intent === INTENTS.CROP_DISEASE
-    );
-
-    if (diseaseHistory.length > 0 && (!matchedCrop || !matchedSymptom)) {
-      for (const prev of diseaseHistory.slice(0, 4)) {
-        const prevQuestion =
-          prev.question || (prev.sender === 'farmer' ? prev.text : '');
-        const prevNormalized = normalizeRegionalExpressions(prevQuestion, slangId);
-
-        if (!matchedCrop) {
-          const prevCrop = findBestProfile(prevNormalized, CROP_PROFILES);
-          if (prevCrop) matchedCrop = prevCrop;
-        }
-        if (!matchedSymptom) {
-          const prevSymptom = findBestProfile(prevNormalized, SYMPTOM_PROFILES);
-          if (prevSymptom) matchedSymptom = prevSymptom;
-        }
-        if (matchedCrop && matchedSymptom) break;
-      }
-    }
-
-    const cropLabel = matchedCrop?.label || 'పంట సమస్య';
-
-    if (matchedCrop && matchedSymptom) {
-      const exactKey = `${matchedCrop.id}+${matchedSymptom.id}`;
-      if (SPECIFIC_GUIDANCE[exactKey]) {
-        return finalize(
-          SPECIFIC_GUIDANCE[exactKey],
-          cropLabel,
-          matchedCrop,
-          matchedSymptom,
-          true
-        );
-      }
-      if (SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
-        return finalize(
-          `${matchedCrop.label} పంటలో మీరు చెప్పిన లక్షణాలకు సంబంధించిన ప్రాథమిక సలహా:\n\n${SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]}`,
-          cropLabel,
-          matchedCrop,
-          matchedSymptom,
-          true
-        );
-      }
-    }
-
-    if (matchedCrop && CROP_ONLY_GUIDANCE[matchedCrop.id]) {
-      return finalize(
-        CROP_ONLY_GUIDANCE[matchedCrop.id],
-        cropLabel,
-        matchedCrop,
-        matchedSymptom
-      );
-    }
-
-    if (matchedSymptom && SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
-      return finalize(
-        SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id],
-        cropLabel,
-        matchedCrop,
-        matchedSymptom
-      );
-    }
+    const result = buildCropDiseaseTurn(cleaned, conversationHistory, slangId);
+    return {
+      intent: primaryIntent,
+      secondaryIntents,
+      ...result,
+    };
   }
 
-  // 4. GENERAL_AGRICULTURE flow (cultivation, greetings, unclear general queries)
-  const isGreeting = GREETING_KEYWORDS.some((kw) => normalized.includes(kw));
-  if (isGreeting) {
-    return finalize(GREETING_RESPONSE, 'రైతు మిత్ర', null, null);
-  }
-
-  if (matchedCrop && CROP_ONLY_GUIDANCE[matchedCrop.id]) {
-    return finalize(
-      CROP_ONLY_GUIDANCE[matchedCrop.id],
-      matchedCrop.label,
-      matchedCrop,
-      null
-    );
-  }
-
-  const generalSymptom = findBestProfile(normalized, SYMPTOM_PROFILES);
-  if (generalSymptom && SYMPTOM_ONLY_GUIDANCE[generalSymptom.id]) {
-    return finalize(
-      SYMPTOM_ONLY_GUIDANCE[generalSymptom.id],
-      matchedCrop?.label || 'సాధారణ వ్యవసాయం',
-      matchedCrop,
-      generalSymptom
-    );
-  }
-
-  return finalize(
-    DEFAULT_GENERAL_RESPONSE,
-    matchedCrop?.label || 'సాధారణ వ్యవసాయం',
-    matchedCrop,
-    null
+  // GENERAL_AGRICULTURE completion or starter guidance
+  const completionResult = handleCompletionOption(
+    cleaned,
+    {},
+    OFFICIAL_AGRI_LINKS,
+    slangId
   );
+  if (completionResult) {
+    return {
+      intent: primaryIntent,
+      secondaryIntents,
+      cropLabel: 'సాధారణ వ్యవసాయం',
+      collectedSummary: {},
+      ...completionResult,
+    };
+  }
+
+  const starterMsg =
+    'నమస్కారం! నేను రైతు మిత్రను.\nమీ పంట గురించి ఏమైనా సందేహం ఉందా? చెప్పండి, కలిసి చూద్దాం.';
+  return {
+    intent: primaryIntent,
+    secondaryIntents,
+    text: formatTextInSlang(starterMsg, slangId),
+    voiceText: starterMsg,
+    speakingStyle: SPEECH_STYLES.FRIENDLY,
+    cropLabel: 'రైతు మిత్ర',
+    options: [
+      'పంట ఆకులు / పురుగుల సమస్య',
+      'వర్షం వల్ల పంట నష్టం / నష్టపరిహారం',
+      'ప్రభుత్వ సబ్సిడీలు / పథకాలు',
+    ],
+    links: [],
+    collectedSummary: {},
+    isConversationComplete: false,
+    shouldSaveToNotes: false,
+  };
 }
 
 export function getAgriculturalAdvice(

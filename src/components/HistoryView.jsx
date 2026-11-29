@@ -2,10 +2,15 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   History,
+  Info,
   Mic,
   Trash2,
 } from 'lucide-react';
-import { formatTeluguTimestamp } from '../utils/storage';
+import {
+  formatTeluguTimestamp,
+  getIntentTeluguLabel,
+  normalizeConversationRecord,
+} from '../utils/storage';
 import { SpeakerButton } from './SpeakerButton';
 
 export function HistoryView({
@@ -31,7 +36,7 @@ export function HistoryView({
             <span>పాత సంభాషణల చరిత్ర</span>
           </h2>
           <p className="mt-0.5 text-sm text-[#4B6855]">
-            మీరు ఇంతకుముందు అడిగిన పంట సమస్యలు మరియు రైతు మిత్ర సలహాలు
+            మీ పాత సంభాషణలను ఇక్కడ చూసి, మళ్లీ తెరిచి కొనసాగించవచ్చు
           </p>
         </div>
 
@@ -45,6 +50,13 @@ export function HistoryView({
             <span>చరిత్ర తొలగించు</span>
           </button>
         )}
+      </div>
+
+      <div className="flex items-start gap-2 rounded-2xl border border-[#D7E8DA] bg-[#F7FBF8] px-4 py-2.5 text-xs font-medium text-[#4B6855]">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1B7A3E]" aria-hidden="true" />
+        <span>
+          గమనిక: మీ రైతు ఐడీ, పాత సంభాషణలు మరియు నోట్స్ ఈ బ్రౌజర్ మరియు డివైజ్‌లో మాత్రమే భద్రపరచబడతాయి. వేరే డివైజ్‌లో లేదా బ్రౌజర్ డేటా తొలగిస్తే ఇవి కనిపించవు.
+        </span>
       </div>
 
       {ttsNotice && (
@@ -65,7 +77,7 @@ export function HistoryView({
             ఇంకా పాత చరిత్ర లేదు
           </h3>
           <p className="mt-1 max-w-sm text-sm text-[#4B6855]">
-            మీరు పంట సమస్య గురించి అడిగిన ప్రతి సలహా ఇక్కడ తెలుగులో భద్రపరచబడుతుంది.
+            మీరు అడిగిన ప్రతి సంభాషణ ఇక్కడ తెలుగులో భద్రపరచబడుతుంది.
           </p>
           <button
             type="button"
@@ -78,39 +90,50 @@ export function HistoryView({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {historyItems.map((item) => {
-            const isSaved = savedSourceIds.has(item.id);
-            const speakId = `history-${item.id}`;
+          {historyItems.map((rawItem) => {
+            const conv = normalizeConversationRecord(rawItem);
+            if (!conv) return null;
+
+            const turns = conv.turns || [];
+            const firstTurn = turns[0] || {};
+            const latestTurn = turns[turns.length - 1] || firstTurn;
+            const isSaved = savedSourceIds.has(conv.id);
+            const speakId = `history-${conv.id}`;
 
             return (
               <article
-                key={item.id}
+                key={conv.id}
                 className="rounded-3xl border border-[#D7E8DA] bg-white p-5 shadow-xs sm:p-6"
               >
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <span className="rounded-full bg-[#E8F5EC] px-3 py-1 text-xs font-bold text-[#145E2F]">
-                    {item.cropLabel || 'పంట సలహా'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-[#E8F5EC] px-3 py-1 text-xs font-bold text-[#145E2F]">
+                      {conv.cropLabel || 'పంట సలహా'}
+                    </span>
+                    <span className="rounded-full border border-[#D7E8DA] bg-[#F7FBF8] px-2.5 py-0.5 text-xs font-semibold text-[#4B6855]">
+                      {getIntentTeluguLabel(conv.intent)} ({turns.length} ప్రశ్నలు)
+                    </span>
+                  </div>
                   <span className="text-xs font-medium text-[#4B6855]">
-                    {formatTeluguTimestamp(item.createdAt)}
+                    {formatTeluguTimestamp(conv.updatedAt || conv.createdAt)}
                   </span>
                 </div>
 
                 <div className="rounded-2xl bg-[#F4F9F4] px-4 py-3">
                   <span className="block text-xs font-bold text-[#1B7A3E]">
-                    మీరు అడిగినది:
+                    మొదటి ప్రశ్న:
                   </span>
                   <p className="mt-0.5 text-base font-semibold text-[#13301E]">
-                    {item.question}
+                    {firstTurn.question}
                   </p>
                 </div>
 
                 <div className="mt-3 px-1">
                   <span className="block text-xs font-bold text-[#4B6855]">
-                    రైతు మిత్ర సలహా:
+                    చివరి సమాధానం:
                   </span>
                   <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-[#13301E] sm:text-base">
-                    {item.answer}
+                    {latestTurn.answer}
                   </p>
                 </div>
 
@@ -120,17 +143,23 @@ export function HistoryView({
                     isSpeaking={speakingMessageId === speakId}
                     isLoading={loadingMessageId === speakId}
                     onToggle={() =>
-                      onToggleSpeak(speakId, item.voiceText || item.answer)
+                      onToggleSpeak(
+                        speakId,
+                        latestTurn.voiceText || latestTurn.answer
+                      )
                     }
                     onReplay={() =>
-                      onReplaySpeak(speakId, item.voiceText || item.answer)
+                      onReplaySpeak(
+                        speakId,
+                        latestTurn.voiceText || latestTurn.answer
+                      )
                     }
                     onStop={onStopSpeak}
                   />
 
                   <button
                     type="button"
-                    onClick={() => onSaveToNotes(item)}
+                    onClick={() => onSaveToNotes(conv)}
                     disabled={isSaved}
                     className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold transition ${
                       isSaved
@@ -141,7 +170,7 @@ export function HistoryView({
                     {isSaved ? (
                       <>
                         <BookmarkCheck className="h-4 w-4 text-[#1B7A3E]" aria-hidden="true" />
-                        <span>నోట్స్‌లో ఉంది</span>
+                        <span>నోట్స్లో ఉంది</span>
                       </>
                     ) : (
                       <>
@@ -153,11 +182,11 @@ export function HistoryView({
 
                   <button
                     type="button"
-                    onClick={() => onContinueTopic(item)}
+                    onClick={() => onContinueTopic(conv)}
                     className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#D7E8DA] bg-[#F7FBF8] px-4 py-2 text-sm font-semibold text-[#145E2F] transition hover:bg-[#E8F5EC]"
                   >
                     <Mic className="h-4 w-4" aria-hidden="true" />
-                    <span>తెరవండి</span>
+                    <span>{conv.isConversationComplete ? 'తెరవండి' : 'కొనసాగించండి'}</span>
                   </button>
                 </div>
               </article>

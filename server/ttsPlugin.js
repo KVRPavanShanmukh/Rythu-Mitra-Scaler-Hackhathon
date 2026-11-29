@@ -1,7 +1,7 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { prepareTeluguSpeechText } from '../src/utils/teluguSpeech.js';
 
-const MAX_CACHE_ENTRIES = 40;
+const MAX_CACHE_ENTRIES = 80;
 const audioCache = new Map();
 
 function escapeXml(text) {
@@ -13,14 +13,32 @@ function escapeXml(text) {
     .replace(/'/g, '&apos;');
 }
 
-async function synthesizeTeluguMp3(text) {
+function clampRate(rawRate) {
+  const num = Number(rawRate);
+  if (!Number.isFinite(num)) return 0.94;
+  return Math.min(1.25, Math.max(0.75, Number(num.toFixed(2))));
+}
+
+function sanitizePitch(rawPitch) {
+  if (typeof rawPitch !== 'string') return '+0Hz';
+  const match = rawPitch.trim().match(/^([+-]?\d{1,2})Hz$/i);
+  if (!match) return '+0Hz';
+  const hz = Math.min(25, Math.max(-25, Number(match[1])));
+  return `${hz >= 0 ? '+' : ''}${hz}Hz`;
+}
+
+async function synthesizeTeluguMp3(text, { rate = 0.94, pitch = '+0Hz' } = {}) {
   const spokenText = prepareTeluguSpeechText(text);
   if (!spokenText) {
     throw new Error('Empty speech text');
   }
 
-  if (audioCache.has(spokenText)) {
-    return audioCache.get(spokenText);
+  const safeRate = clampRate(rate);
+  const safePitch = sanitizePitch(pitch);
+  const cacheKey = `${safeRate}|${safePitch}|${spokenText}`;
+
+  if (audioCache.has(cacheKey)) {
+    return audioCache.get(cacheKey);
   }
 
   const tts = new MsEdgeTTS({
@@ -34,7 +52,10 @@ async function synthesizeTeluguMp3(text) {
   );
 
   const safeText = escapeXml(spokenText.slice(0, 2500));
-  const { audioStream } = tts.toStream(safeText, { rate: 0.94 });
+  const { audioStream } = tts.toStream(safeText, {
+    rate: safeRate,
+    pitch: safePitch,
+  });
 
   const buffer = await new Promise((resolve, reject) => {
     const chunks = [];
@@ -59,7 +80,7 @@ async function synthesizeTeluguMp3(text) {
       const oldestKey = audioCache.keys().next().value;
       audioCache.delete(oldestKey);
     }
-    audioCache.set(spokenText, buffer);
+    audioCache.set(cacheKey, buffer);
   }
 
   return buffer;
@@ -109,7 +130,11 @@ export function teluguTtsPlugin() {
           return;
         }
 
-        const audioBuffer = await synthesizeTeluguMp3(text);
+        const audioBuffer = await synthesizeTeluguMp3(text, {
+          rate: body?.rate,
+          pitch: body?.pitch,
+        });
+
         res.statusCode = 200;
         res.setHeader('Content-Type', 'audio/mpeg');
         res.setHeader('Content-Length', audioBuffer.length);
