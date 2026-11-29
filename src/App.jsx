@@ -251,6 +251,8 @@ export function App() {
 
       responseTimerRef.current = setTimeout(() => {
         const {
+          intent,
+          secondaryIntents,
           text: slangDisplayText,
           voiceText,
           cropLabel,
@@ -259,6 +261,8 @@ export function App() {
 
         const exchange = {
           id: createId('qa'),
+          intent,
+          secondaryIntents,
           question: cleaned,
           answer: slangDisplayText,
           voiceText,

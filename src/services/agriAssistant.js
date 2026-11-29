@@ -3,18 +3,23 @@ import {
   getSlangMeta,
   normalizeRegionalExpressions,
 } from '../utils/teluguSlang.js';
+import {
+  classifyAgriculturalIntent,
+  INTENTS,
+} from './intentClassifier.js';
+
+export { INTENTS, classifyAgriculturalIntent };
 
 /**
  * Local Agricultural Conversation Engine for Rythu Mitra (Rural Andhra Pradesh).
  *
  * SAFETY & SOURCE POLICY:
- * - Never presents an uncertain diagnosis as confirmed from a text/voice description.
- * - Never invents pesticide names, chemical dosages, or unsupported fertilizer quantities.
- * - Specific chemical/fertilizer quantities from early drafts were removed and remain
- *   flagged for review against official ANGRAU / ICAR / State Agriculture Dept advisories.
- * - Clearly explains when a symptom may have multiple causes, asks relevant follow-up
- *   questions when details are insufficient, and recommends local RSK / Agricultural Officer review.
- * - Never claims to have fetched live data from ICAR, ANGRAU, or external servers.
+ * - Classifies intent BEFORE symptom diagnosis so crop-loss compensation and
+ *   government scheme questions never fall into disease diagnosis.
+ * - Never invents compensation amounts, subsidy percentages, deadlines, or guarantees.
+ * - Never presents an uncertain disease diagnosis as confirmed or invents chemical dosages.
+ * - Directs farmers to Rythu Seva Kendra (RSK), Agriculture Officers, and official
+ *   ANGRAU / ICAR / Government portals for verification.
  */
 
 const CROP_PROFILES = [
@@ -245,8 +250,9 @@ const SYMPTOM_PROFILES = [
 const SAFETY_CONSULT_SUFFIX =
   'గమనిక: మీరు చెప్పిన వివరాల ఆధారంగా ఇది ఖచ్చితమైన నిర్ధారణ కాదు. ఏదైనా రసాయన మందు లేదా ఎరువు వేసే ముందు సమీప రైతు సేవా కేంద్రం (RSK) లేదా స్థానిక వ్యవసాయ అధికారికి మొక్కను చూపించి, ANGRAU / ICAR వంటి విశ్వసనీయ వ్యవసాయ సూచనల ప్రకారం మాత్రమే మోతాదు తెలుసుకోండి.';
 
-// REVIEW NOTE: Specific pesticide names and exact urea/zinc/potash/sulfur/boron/neem-ml
-// dosages are intentionally excluded until verified against official ANGRAU/ICAR recommendations.
+const COMPENSATION_DISCLAIMER =
+  'ముఖ్య గమనిక: నష్టపరిహారం లేదా బీమా సహాయం ఖచ్చితంగా వస్తుందని నేను హామీ ఇవ్వలేను. ఇది ప్రస్తుత ప్రభుత్వ నియమాలు, ఈ-క్రాప్ (e-Crop) నమోదు, పంట బీమా కవరేజ్ మరియు అధికారుల క్షేత్ర స్థాయి నష్ట అంచనాపై ఆధారపడి ఉంటుంది. దయచేసి సమీప రైతు సేవా కేంద్రం (RSK) మరియు వ్యవసాయ అధికారిని కలిసి అధికారికంగా నిర్ధారించుకోండి.';
+
 const SPECIFIC_GUIDANCE = {
   'chilli+spots-blight':
     'మిర్చి ఆకుల మీద పసుపు మచ్చలు రావడానికి అనేక కారణాలు ఉండవచ్చు — ఉదాహరణకు ఆకు మచ్చ తెగులు, రసం పీల్చే పురుగుల వల్ల వచ్చే వైరస్ లక్షణాలు, లేదా పోషక లోపం.\n\n' +
@@ -560,13 +566,14 @@ const GREETING_KEYWORDS = [
 
 const GREETING_RESPONSE =
   'నమస్కారం రైతన్నా! నేను మీ రైతు మిత్రను.\n\n' +
-  'మీ పొలంలో మిర్చి, వరి, పత్తి, మొక్కజొన్న లేదా వేరుశనగ పంటల్లో ఆకులు పసుపుగా మారడం, మచ్చలు, వాడిపోవడం, ఎండిపోవడం, పురుగులు లేదా పెరుగుదల తగ్గడం వంటి ఏ సమస్య ఉన్నా తెలుగులో చెప్పండి.';
+  'మీ పొలంలో మిర్చి, వరి, పత్తి, మొక్కజొన్న లేదా వేరుశనగ పంటల సమస్యలు, వర్షం/వరద నష్టపరిహారం వివరాలు, లేదా ప్రభుత్వ పథకాల గురించి తెలుగులో అడగండి.';
 
-const DEFAULT_FOLLOWUP_RESPONSE =
-  'మీరు చెప్పిన వివరాలు స్పష్టంగా లేనందున వెంటనే నిర్ధారణ చేయలేము. దయచేసి ఈ రెండు విషయాలు చెప్పండి:\n' +
-  '1. మీ పంట పేరు ఏమిటి? (మిర్చి, వరి, పత్తి, మొక్కజొన్న లేదా వేరుశనగ)\n' +
-  '2. మొక్కపై ఏ మార్పు కనిపిస్తోంది? (పసుపు ఆకులు, మచ్చలు, వాడు/ఎండిపోవడం, పురుగులు లేదా పెరుగుదల లేకపోవడం)\n\n' +
-  SAFETY_CONSULT_SUFFIX;
+const DEFAULT_GENERAL_RESPONSE =
+  'మీరు చెప్పిన వివరాలు స్పష్టంగా లేనందున మరింత వివరాలు కావాలి. దయచేసి మీ పంట పేరు మరియు మీకు ఏ విషయంలో సహాయం కావాలో చెప్పండి:\n' +
+  '1. పంట ఆకులు, పురుగులు లేదా పెరుగుదల సమస్య గురించి తెలుసుకోవాలనుకుంటున్నారా?\n' +
+  '2. వర్షాలు/వరదల వల్ల పంట నష్టం మరియు నష్టపరిహారం గురించి అడుగుతున్నారా?\n' +
+  '3. ప్రభుత్వ సబ్సిడీలు లేదా పథకాల గురించి తెలుసుకోవాలనుకుంటున్నారా?\n\n' +
+  'ప్రస్తుతానికి సమీప రైతు సేవా కేంద్రం (RSK) లేదా స్థానిక వ్యవసాయ అధికారిని సంప్రదించవచ్చు.';
 
 function findBestProfile(text, profiles) {
   let best = null;
@@ -586,6 +593,161 @@ function findBestProfile(text, profiles) {
   }
 
   return best;
+}
+
+const EXACT_LOCATION_REGEX =
+  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:మండలం|గ్రామం|ఊరు|mandal|village))/i;
+const PREFIX_LOCATION_REGEX =
+  /(?:గ్రామం|ఊరు|మండలం)\s*(?:పేరు)?\s*[:\-]?\s*([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,})/i;
+const VAGUE_AREA_REGEX =
+  /([\u0C00-\u0C7Fa-zA-Z0-9_-]{2,}\s*(?:దగ్గర|పక్కన|ప్రాంతం|region|near|around))|(?:విజయవాడ|అమరావతి|vijayawada|amaravati)/i;
+const ACRES_REGEX =
+  /(\d+(?:\.\d+)?|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది|అర)\s*(?:ఎకరాలు|ఎకరాల|ఎకరా|ఎకరం|సెంట్లు|acres?)/i;
+const TIMING_REGEX =
+  /(నిన్న|మొన్న|ఈ రోజు|నేడు|గత వారం|వారం క్రితం|రోజుల క్రితం|నెల క్రితం|రాత్రి|ఇటీవల|ఈ వారం|yesterday|today|last week|days ago|week ago)/i;
+
+function extractCompensationDetails(turns, slangId) {
+  const details = {
+    exactLocation: null,
+    vagueLocation: null,
+    crop: null,
+    acres: null,
+    damageExtent: null,
+    damageTiming: null,
+  };
+
+  // Process oldest to newest so latest explicit corrections win cleanly
+  const chronological = [...turns].reverse();
+
+  for (const rawTurn of chronological) {
+    const raw = (rawTurn || '').trim();
+    if (!raw) continue;
+    const normalized = normalizeRegionalExpressions(raw, slangId);
+
+    const exactMatch = raw.match(EXACT_LOCATION_REGEX) || raw.match(PREFIX_LOCATION_REGEX);
+    if (exactMatch?.[1]) {
+      details.exactLocation = exactMatch[0].trim();
+      details.vagueLocation = null;
+    } else if (!details.exactLocation && VAGUE_AREA_REGEX.test(raw)) {
+      details.vagueLocation = raw.match(VAGUE_AREA_REGEX)?.[0] || 'ప్రాంతం';
+    }
+
+    const foundCrop = findBestProfile(normalized, CROP_PROFILES);
+    if (foundCrop) {
+      details.crop = foundCrop;
+    }
+
+    const acresMatch = raw.match(ACRES_REGEX);
+    if (acresMatch) {
+      details.acres = acresMatch[0].trim();
+    }
+
+    if (/(పూర్తిగా|మొత్తం|పూర్తి|complete|total|100%)/i.test(raw)) {
+      details.damageExtent = 'పూర్తిగా దెబ్బతింది';
+    } else if (/(పాక్షికంగా|సగం|కొంత|కొద్దిగా|partial|half|50%)/i.test(raw)) {
+      details.damageExtent = 'పాక్షికంగా దెబ్బతింది';
+    }
+
+    const timingMatch = raw.match(TIMING_REGEX);
+    if (timingMatch) {
+      details.damageTiming = timingMatch[0].trim();
+    }
+  }
+
+  return details;
+}
+
+function buildCompensationResponse(
+  farmerMessage,
+  conversationHistory,
+  slangId,
+  hasDiseaseSecondary
+) {
+  const pastCompensationQuestions = conversationHistory
+    .filter((entry) => entry.intent === INTENTS.CROP_LOSS_COMPENSATION)
+    .map((entry) => entry.question || '');
+
+  const allTurns = [farmerMessage, ...pastCompensationQuestions];
+  const details = extractCompensationDetails(allTurns, slangId);
+
+  const summaryParts = [];
+  if (details.crop) summaryParts.push(`పంట: ${details.crop.label}`);
+  if (details.exactLocation) summaryParts.push(`గ్రామం/మండలం: ${details.exactLocation}`);
+  if (details.acres) summaryParts.push(`విస్తీర్ణం: ${details.acres}`);
+  if (details.damageExtent) summaryParts.push(`నష్టం స్థాయి: ${details.damageExtent}`);
+  if (details.damageTiming) summaryParts.push(`సమయం: ${details.damageTiming}`);
+
+  let nextQuestion = '';
+  if (!details.exactLocation) {
+    nextQuestion = details.vagueLocation
+      ? 'మీ ఖచ్చితమైన గ్రామం లేదా మండలం పేరు చెప్పగలరా?'
+      : 'మీ గ్రామం, మండలం ఏది?';
+  } else if (!details.crop) {
+    nextQuestion =
+      'ఏ పంట దెబ్బతింది? (ఉదాహరణకు: వరి, మిర్చి, పత్తి, మొక్కజొన్న లేదా వేరుశనగ)';
+  } else if (!details.acres) {
+    nextQuestion = `${details.exactLocation}లో మీ ${details.crop.label} పంట ఎంత ఎకరాల్లో దెబ్బతింది?`;
+  } else if (!details.damageExtent) {
+    nextQuestion =
+      'పంట పూర్తిగా దెబ్బతిందా, లేక పాక్షికంగా (కొంత భాగం) దెబ్బతిందా?';
+  } else if (!details.damageTiming) {
+    nextQuestion =
+      'ఈ నష్టం సుమారు ఎప్పుడు జరిగింది? (ఉదాహరణకు: నిన్న, మొన్న లేదా గత వారం)';
+  }
+
+  const lines = [];
+
+  if (pastCompensationQuestions.length === 0) {
+    lines.push(
+      'మీ పంట నష్టం గురించి విన్నాను. ప్రకృతి వైపరీత్యాల వల్ల పంట దెబ్బతిన్నప్పుడు ప్రభుత్వ నష్టపరిహారం లేదా బీమా సహాయం అధికారిక అంచనా ప్రకారం మాత్రమే నిర్ణయించబడుతుంది.'
+    );
+  } else {
+    lines.push('మీరు చెప్పిన వివరాలు నమోదు చేసుకున్నాను.');
+  }
+
+  if (summaryParts.length > 0) {
+    lines.push(`ఇప్పటివరకు అందిన వివరాలు: ${summaryParts.join(' | ')}`);
+  }
+
+  if (nextQuestion) {
+    lines.push(nextQuestion);
+  } else {
+    lines.push(
+      'ధన్యవాదాలు రైతన్నా! పై వివరాలతో పాటు ఆధార్ కార్డు, పట్టాదారు పాస్‌బుక్, బ్యాంక్ పాస్‌బుక్, ఈ-క్రాప్ (e-Crop) వివరాలు మరియు దెబ్బతిన్న పొలం ఫోటోలు తీసుకొని వెంటనే మీ సమీప రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారికి తెలియజేయండి.'
+    );
+  }
+
+  if (hasDiseaseSecondary) {
+    lines.push(
+      'గమనిక: మీరు ఆకులపై మచ్చల గురించి కూడా ప్రస్తావించారు. పంట నష్టం వివరాల తర్వాత, ఆకుల మచ్చల గురించి విడిగా అడిగితే దానికి తగిన ప్రాథమిక జాగ్రత్తలు విడిగా తెలియజేస్తాను.'
+    );
+  }
+
+  lines.push(COMPENSATION_DISCLAIMER);
+
+  return {
+    text: lines.join('\n\n'),
+    cropLabel: details.crop?.label || 'పంట నష్టపరిహారం',
+    cropObj: details.crop,
+    details,
+  };
+}
+
+function buildGovernmentSchemesResponse(matchedCrop, slangId) {
+  const regionMeta = getSlangMeta(slangId);
+  const cropLine = matchedCrop
+    ? `${matchedCrop.label} పంటకు మరియు రైతులకు సంబంధించి`
+    : 'రైతుల కోసం';
+
+  const text =
+    `${cropLine} ప్రభుత్వ పథకాలు, విత్తన/యంత్ర సబ్సిడీలు లేదా పంట బీమా వివరాలు ప్రస్తుత ప్రభుత్వ ఉత్తర్వులు, సీజన్ మరియు జిల్లా మార్గదర్శకాలపై ఆధారపడి ఉంటాయి.\n\n` +
+    'నేను ఖచ్చితమైన సబ్సిడీ శాతం, మొత్తం లేదా చివరి తేదీలను ముందే చెప్పలేను — కానీ మీరు అర్హత తనిఖీ చేసుకోవడానికి ఇవి సిద్ధంగా ఉంచుకోండి:\n' +
+    '1. ఆధార్ కార్డు మరియు బ్యాంక్ ఖాతా వివరాలు.\n' +
+    '2. పట్టాదారు పాస్‌బుక్ / భూమి రికార్డులు మరియు ఈ-క్రాప్ (e-Crop) నమోదు వివరాలు.\n' +
+    `3. మీ ${regionMeta.stateLabel} పరిధిలోని సమీప రైతు సేవా కేంద్రం (RSK) లేదా మండల వ్యవసాయ అధికారిని కలిసి ప్రస్తుతం అమలులో ఉన్న పథకాలు మరియు దరఖాస్తు విధానం తెలుసుకోండి.\n\n` +
+    'మీరు ఏ సహాయం గురించి అడుగుతున్నారు — విత్తన సబ్సిడీనా, పంట బీమానా, లేక ఆర్థిక సహాయ పథకమా?';
+
+  return text;
 }
 
 function getRegionalContextNote(slangId) {
@@ -617,7 +779,27 @@ const SYMPTOM_VISUAL_QUERIES = {
   'water-fertilizer': 'నీరు ఎరువుల యాజమాన్యం',
 };
 
-function buildVisualReferenceLinks(matchedCrop, matchedSymptom) {
+function buildVisualReferenceLinks(intent, matchedCrop, matchedSymptom) {
+  if (intent === INTENTS.CROP_LOSS_COMPENSATION || intent === INTENTS.GOVERNMENT_SCHEMES) {
+    return [
+      {
+        title: 'ఆంధ్రప్రదేశ్ వ్యవసాయ శాఖ (AP Agriculture Portal)',
+        url: 'https://www.apagrisnet.gov.in/',
+        type: 'guide',
+      },
+      {
+        title: 'పీఎం కిసాన్ / రైతు ప్రభుత్వ పోర్టల్ (PM-KISAN)',
+        url: 'https://pmkisan.gov.in/',
+        type: 'guide',
+      },
+      {
+        title: 'పంట బీమా మరియు ప్రభుత్వ పథకాల సమాచారం (Vikaspedia తెలుగు)',
+        url: 'https://te.vikaspedia.in/agriculture/policies-and-schemes',
+        type: 'guide',
+      },
+    ];
+  }
+
   const cropName = matchedCrop?.label || 'పంట';
   const symptomQuery = matchedSymptom
     ? SYMPTOM_VISUAL_QUERIES[matchedSymptom.id]
@@ -645,9 +827,8 @@ function buildVisualReferenceLinks(matchedCrop, matchedSymptom) {
 }
 
 /**
- * Local Telugu Agricultural Conversation Engine.
- * Maintains multi-turn crop & symptom context, uses regional vocabulary normalization,
- * asks clarifying follow-ups when details are insufficient, and avoids unverified chemical advice.
+ * Generates intent-classified, regional-slang-adapted Telugu agricultural guidance,
+ * preserving standard Telugu `voiceText` and free official/educational links.
  */
 export function getAgriculturalAdviceWithMeta(
   farmerMessage,
@@ -655,96 +836,164 @@ export function getAgriculturalAdviceWithMeta(
   slangId = 'coastal'
 ) {
   const normalized = normalizeRegionalExpressions(farmerMessage, slangId);
+  const { primaryIntent, secondaryIntents } = classifyAgriculturalIntent(
+    normalized,
+    conversationHistory
+  );
 
-  const finalize = (standardText, cropLabel, cropObj, symptomObj, includeRegionHint = false) => {
+  const finalize = (
+    standardText,
+    cropLabel,
+    cropObj,
+    symptomObj,
+    includeRegionHint = false
+  ) => {
     const regionHint = includeRegionHint ? getRegionalContextNote(slangId) : '';
     const fullStandard = regionHint
       ? `${standardText}\n\n${regionHint}`
       : standardText;
 
     return {
+      intent: primaryIntent,
+      secondaryIntents,
       text: formatTextInSlang(fullStandard, slangId),
       voiceText: fullStandard,
       cropLabel,
-      links: buildVisualReferenceLinks(cropObj, symptomObj),
+      links: buildVisualReferenceLinks(primaryIntent, cropObj, symptomObj),
     };
   };
 
   if (!normalized) {
-    return finalize(DEFAULT_FOLLOWUP_RESPONSE, 'సాధారణ సలహా', null, null);
+    return finalize(DEFAULT_GENERAL_RESPONSE, 'సాధారణ సలహా', null, null);
+  }
+
+  // 1. CROP_LOSS_COMPENSATION flow (highest priority for rain/flood/drought/compensation)
+  if (primaryIntent === INTENTS.CROP_LOSS_COMPENSATION) {
+    const hasDiseaseSecondary = secondaryIntents.includes(INTENTS.CROP_DISEASE);
+    const comp = buildCompensationResponse(
+      farmerMessage,
+      conversationHistory,
+      slangId,
+      hasDiseaseSecondary
+    );
+    return finalize(comp.text, comp.cropLabel, comp.cropObj, null, false);
   }
 
   let matchedCrop = findBestProfile(normalized, CROP_PROFILES);
-  let matchedSymptom = findBestProfile(normalized, SYMPTOM_PROFILES);
 
-  // Maintain conversation context across turns for both crop and symptom
-  if (conversationHistory.length > 0 && (!matchedCrop || !matchedSymptom)) {
-    const recentEntries = conversationHistory.slice(0, 4);
-
-    for (const prev of recentEntries) {
-      const prevQuestion = prev.question || (prev.sender === 'farmer' ? prev.text : '');
-      const prevNormalized = normalizeRegionalExpressions(prevQuestion, slangId);
-
-      if (!matchedCrop) {
-        const prevCrop = findBestProfile(prevNormalized, CROP_PROFILES);
-        if (prevCrop) matchedCrop = prevCrop;
-      }
-      if (!matchedSymptom) {
-        const prevSymptom = findBestProfile(prevNormalized, SYMPTOM_PROFILES);
-        if (prevSymptom) matchedSymptom = prevSymptom;
-      }
-      if (matchedCrop && matchedSymptom) break;
-    }
-  }
-
-  const cropLabel = matchedCrop?.label || 'సాధారణ సలహా';
-
-  if (matchedCrop && matchedSymptom) {
-    const exactKey = `${matchedCrop.id}+${matchedSymptom.id}`;
-    if (SPECIFIC_GUIDANCE[exactKey]) {
-      return finalize(
-        SPECIFIC_GUIDANCE[exactKey],
-        cropLabel,
-        matchedCrop,
-        matchedSymptom,
-        true
-      );
-    }
-    if (SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
-      return finalize(
-        `${matchedCrop.label} పంటలో మీరు చెప్పిన లక్షణాలకు సంబంధించిన ప్రాథమిక సలహా:\n\n${SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]}`,
-        cropLabel,
-        matchedCrop,
-        matchedSymptom,
-        true
-      );
-    }
-  }
-
-  if (matchedCrop && CROP_ONLY_GUIDANCE[matchedCrop.id]) {
+  // 2. GOVERNMENT_SCHEMES flow
+  if (primaryIntent === INTENTS.GOVERNMENT_SCHEMES) {
+    const schemeText = buildGovernmentSchemesResponse(matchedCrop, slangId);
     return finalize(
-      CROP_ONLY_GUIDANCE[matchedCrop.id],
-      cropLabel,
+      schemeText,
+      matchedCrop?.label ? `${matchedCrop.label} పథకాలు` : 'ప్రభుత్వ పథకాలు',
       matchedCrop,
-      matchedSymptom
+      null,
+      false
     );
   }
 
-  if (matchedSymptom && SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
-    return finalize(
-      SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id],
-      cropLabel,
-      matchedCrop,
-      matchedSymptom
+  // 3. CROP_DISEASE flow
+  if (primaryIntent === INTENTS.CROP_DISEASE) {
+    let matchedSymptom = findBestProfile(normalized, SYMPTOM_PROFILES);
+
+    // Only recall crop/symptom context from prior CROP_DISEASE turns
+    const diseaseHistory = conversationHistory.filter(
+      (entry) => !entry.intent || entry.intent === INTENTS.CROP_DISEASE
     );
+
+    if (diseaseHistory.length > 0 && (!matchedCrop || !matchedSymptom)) {
+      for (const prev of diseaseHistory.slice(0, 4)) {
+        const prevQuestion =
+          prev.question || (prev.sender === 'farmer' ? prev.text : '');
+        const prevNormalized = normalizeRegionalExpressions(prevQuestion, slangId);
+
+        if (!matchedCrop) {
+          const prevCrop = findBestProfile(prevNormalized, CROP_PROFILES);
+          if (prevCrop) matchedCrop = prevCrop;
+        }
+        if (!matchedSymptom) {
+          const prevSymptom = findBestProfile(prevNormalized, SYMPTOM_PROFILES);
+          if (prevSymptom) matchedSymptom = prevSymptom;
+        }
+        if (matchedCrop && matchedSymptom) break;
+      }
+    }
+
+    const cropLabel = matchedCrop?.label || 'పంట సమస్య';
+
+    if (matchedCrop && matchedSymptom) {
+      const exactKey = `${matchedCrop.id}+${matchedSymptom.id}`;
+      if (SPECIFIC_GUIDANCE[exactKey]) {
+        return finalize(
+          SPECIFIC_GUIDANCE[exactKey],
+          cropLabel,
+          matchedCrop,
+          matchedSymptom,
+          true
+        );
+      }
+      if (SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
+        return finalize(
+          `${matchedCrop.label} పంటలో మీరు చెప్పిన లక్షణాలకు సంబంధించిన ప్రాథమిక సలహా:\n\n${SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]}`,
+          cropLabel,
+          matchedCrop,
+          matchedSymptom,
+          true
+        );
+      }
+    }
+
+    if (matchedCrop && CROP_ONLY_GUIDANCE[matchedCrop.id]) {
+      return finalize(
+        CROP_ONLY_GUIDANCE[matchedCrop.id],
+        cropLabel,
+        matchedCrop,
+        matchedSymptom
+      );
+    }
+
+    if (matchedSymptom && SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id]) {
+      return finalize(
+        SYMPTOM_ONLY_GUIDANCE[matchedSymptom.id],
+        cropLabel,
+        matchedCrop,
+        matchedSymptom
+      );
+    }
   }
 
+  // 4. GENERAL_AGRICULTURE flow (cultivation, greetings, unclear general queries)
   const isGreeting = GREETING_KEYWORDS.some((kw) => normalized.includes(kw));
   if (isGreeting) {
     return finalize(GREETING_RESPONSE, 'రైతు మిత్ర', null, null);
   }
 
-  return finalize(DEFAULT_FOLLOWUP_RESPONSE, cropLabel, matchedCrop, matchedSymptom);
+  if (matchedCrop && CROP_ONLY_GUIDANCE[matchedCrop.id]) {
+    return finalize(
+      CROP_ONLY_GUIDANCE[matchedCrop.id],
+      matchedCrop.label,
+      matchedCrop,
+      null
+    );
+  }
+
+  const generalSymptom = findBestProfile(normalized, SYMPTOM_PROFILES);
+  if (generalSymptom && SYMPTOM_ONLY_GUIDANCE[generalSymptom.id]) {
+    return finalize(
+      SYMPTOM_ONLY_GUIDANCE[generalSymptom.id],
+      matchedCrop?.label || 'సాధారణ వ్యవసాయం',
+      matchedCrop,
+      generalSymptom
+    );
+  }
+
+  return finalize(
+    DEFAULT_GENERAL_RESPONSE,
+    matchedCrop?.label || 'సాధారణ వ్యవసాయం',
+    matchedCrop,
+    null
+  );
 }
 
 export function getAgriculturalAdvice(
