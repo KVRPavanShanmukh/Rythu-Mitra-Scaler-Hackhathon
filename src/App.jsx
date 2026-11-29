@@ -51,6 +51,7 @@ export function App() {
     transcript: draftText,
     setTranscript: setDraftText,
     error: micError,
+    confidenceWarning,
     clearError: clearMicError,
     resetTranscript,
     startListening,
@@ -297,6 +298,16 @@ export function App() {
     retryListening();
   }, [retryListening, stopSpeaking]);
 
+  const handleChangeDraft = useCallback(
+    (nextText) => {
+      if (isListening) {
+        stopListening();
+      }
+      setDraftText(nextText);
+    },
+    [isListening, setDraftText, stopListening]
+  );
+
   const handleClearDraft = useCallback(() => {
     stopSpeaking();
     clearMicError();
@@ -306,9 +317,10 @@ export function App() {
   const handleConfirmSendDraft = useCallback(() => {
     const trimmed = draftText.trim();
     if (!trimmed || isProcessingRef.current) return;
+    stopListening();
     resetTranscript();
     handleFarmerMessage(trimmed);
-  }, [draftText, handleFarmerMessage, resetTranscript]);
+  }, [draftText, handleFarmerMessage, resetTranscript, stopListening]);
 
   const handleNewConversation = useCallback(() => {
     if (responseTimerRef.current) {
@@ -495,6 +507,7 @@ export function App() {
             isProcessing={isProcessing}
             interimTranscript={interimTranscript}
             draftText={draftText}
+            confidenceWarning={confidenceWarning}
             micError={micError}
             isSpeechSupported={isSpeechSupported}
             speakingMessageId={speakingMessageId}
@@ -505,7 +518,7 @@ export function App() {
             )}
             onToggleMic={handleToggleMic}
             onRetryMic={handleRetryMic}
-            onChangeDraft={setDraftText}
+            onChangeDraft={handleChangeDraft}
             onClearDraft={handleClearDraft}
             onConfirmSendDraft={handleConfirmSendDraft}
             onSendText={handleFarmerMessage}

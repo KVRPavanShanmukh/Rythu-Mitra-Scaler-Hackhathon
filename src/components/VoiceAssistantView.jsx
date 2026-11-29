@@ -22,6 +22,7 @@ export function VoiceAssistantView({
   isProcessing,
   interimTranscript,
   draftText,
+  confidenceWarning,
   micError,
   isSpeechSupported,
   speakingMessageId,
@@ -50,6 +51,7 @@ export function VoiceAssistantView({
         isProcessing={isProcessing}
         interimTranscript={interimTranscript}
         draftText={draftText}
+        confidenceWarning={confidenceWarning}
         error={micError}
         isSpeechSupported={isSpeechSupported}
         isVerifyingAudio={speakingMessageId === verifyAudioId}
@@ -247,6 +249,7 @@ export function VoiceAssistantView({
               <SpokenDraftVerifier
                 draftText={draftText}
                 interimTranscript={interimTranscript}
+                confidenceWarning={confidenceWarning}
                 isListening={isListening}
                 isProcessing={isProcessing}
                 isVerifyingAudio={speakingMessageId === verifyAudioId}

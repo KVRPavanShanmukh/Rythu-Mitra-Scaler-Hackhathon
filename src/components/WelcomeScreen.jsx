@@ -8,6 +8,7 @@ export function WelcomeScreen({
   isProcessing,
   interimTranscript,
   draftText,
+  confidenceWarning,
   error,
   isSpeechSupported,
   isVerifyingAudio,
@@ -64,6 +65,7 @@ export function WelcomeScreen({
           <SpokenDraftVerifier
             draftText={draftText}
             interimTranscript={interimTranscript}
+            confidenceWarning={confidenceWarning}
             isListening={isListening}
             isProcessing={isProcessing}
             isVerifyingAudio={isVerifyingAudio}

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+export const LOW_CONFIDENCE_THRESHOLD = 0.45;
+export const CLICK_DEBOUNCE_MS = 250;
+
 export const SPEECH_ERRORS = {
   PERMISSION_DENIED:
     'మైక్రోఫోన్ అనుమతి ఇవ్వండి. మీ బ్రౌజర్ సెట్టింగ్స్లో అనుమతించండి.',
   NO_SPEECH: 'మీ మాటలు వినిపించలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.',
+  UNCLEAR_SPEECH:
+    'శబ్దం వల్ల మాట స్పష్టంగా అర్థం కాలేదు. నిశ్శబ్దంగా ఉన్న చోట నుండి మళ్లీ ప్రయత్నించండి.',
   UNSUPPORTED:
     'మీ బ్రౌజర్లో వాయిస్ సపోర్ట్ అందుబాటులో లేదు. దయచేసి టైప్ చేసి పంపండి.',
   MIC_BUSY:
@@ -11,7 +16,12 @@ export const SPEECH_ERRORS = {
   RECOGNITION_ERROR: 'వాయిస్ గుర్తించడంలో సమస్య వచ్చింది. మళ్లీ ప్రయత్నించండి.',
 };
 
-function mapSpeechError(errorCode) {
+export const SPEECH_WARNINGS = {
+  LOW_CONFIDENCE:
+    'చుట్టుపక్కల శబ్దం వల్ల కొన్ని మాటలు స్పష్టంగా లేకపోవచ్చు. కింద ఉన్న వాక్యాన్ని సరిచూసి అవసరమైతే మార్చండి.',
+};
+
+export function mapSpeechError(errorCode) {
   switch (errorCode) {
     case 'not-allowed':
     case 'service-not-allowed':
@@ -26,10 +36,9 @@ function mapSpeechError(errorCode) {
 }
 
 /**
- * Browser Web Speech API hook configured for Telugu (`te-IN`) with
- * `continuous: false` and `interimResults: true`.
- * Exposes `interimTranscript` separately from confirmed `transcript` (final results only)
- * and never auto-submits messages.
+ * Browser Web Speech API hook (`lang = 'te-IN'`, `continuous = true`, `interimResults = true`).
+ * Keeps listening continuously across speaker pauses (auto-restarting seamlessly if the browser
+ * ends on silence) until the user explicitly stops, confirms & accepts, or resets.
  */
 export function useSpeechRecognition() {
   const SpeechRecognitionAPI =
@@ -43,18 +52,32 @@ export function useSpeechRecognition() {
   const [interimTranscript, setInterimTranscript] = useState('');
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState(null);
+  const [confidenceWarning, setConfidenceWarning] = useState(null);
 
   const recognitionRef = useRef(null);
   const isMountedRef = useRef(true);
   const activeRunIdRef = useRef(0);
+  const shouldKeepListeningRef = useRef(false);
+  const restartTimerRef = useRef(null);
   const baseTextRef = useRef('');
+  const sessionFinalRef = useRef('');
   const lastSeedRef = useRef('');
   const hasFinalResultRef = useRef(false);
+  const hasErrorRef = useRef(false);
+  const lastActionAtRef = useRef(0);
+
+  const clearRestartTimer = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }, []);
 
   const detachAndClearRecognition = useCallback((instance) => {
     if (!instance) return;
     instance.onstart = null;
     instance.onresult = null;
+    instance.onnomatch = null;
     instance.onerror = null;
     instance.onend = null;
     if (recognitionRef.current === instance) {
@@ -63,6 +86,13 @@ export function useSpeechRecognition() {
   }, []);
 
   const stopListening = useCallback(() => {
+    const now = Date.now();
+    if (now - lastActionAtRef.current < 120) return;
+    lastActionAtRef.current = now;
+
+    shouldKeepListeningRef.current = false;
+    clearRestartTimer();
+
     const active = recognitionRef.current;
     if (active) {
       try {
@@ -74,53 +104,61 @@ export function useSpeechRecognition() {
     if (isMountedRef.current) {
       setIsListening(false);
     }
-  }, []);
+  }, [clearRestartTimer]);
 
   const clearError = useCallback(() => {
     if (isMountedRef.current) {
       setError(null);
+      setConfidenceWarning(null);
     }
   }, []);
 
   const resetTranscript = useCallback(() => {
+    shouldKeepListeningRef.current = false;
+    clearRestartTimer();
+    const active = recognitionRef.current;
+    if (active) {
+      detachAndClearRecognition(active);
+      try {
+        active.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    }
     baseTextRef.current = '';
+    sessionFinalRef.current = '';
     lastSeedRef.current = '';
     hasFinalResultRef.current = false;
+    hasErrorRef.current = false;
     if (isMountedRef.current) {
+      setIsListening(false);
       setInterimTranscript('');
       setTranscript('');
+      setConfidenceWarning(null);
     }
-  }, []);
+  }, [clearRestartTimer, detachAndClearRecognition]);
 
-  const startListening = useCallback(
-    (seedText = '') => {
-      if (!SpeechRecognitionAPI) {
-        setError(SPEECH_ERRORS.UNSUPPORTED);
+  const launchRecognitionInstance = useCallback(
+    (runId) => {
+      if (
+        !SpeechRecognitionAPI ||
+        !isMountedRef.current ||
+        !shouldKeepListeningRef.current ||
+        activeRunIdRef.current !== runId
+      ) {
         return false;
       }
 
-      // Prevent launching multiple simultaneous recognition instances
       if (recognitionRef.current) {
-        setError(SPEECH_ERRORS.MIC_BUSY);
         return false;
       }
 
-      const cleanSeed = typeof seedText === 'string' ? seedText.trim() : '';
-      lastSeedRef.current = cleanSeed;
-      baseTextRef.current = cleanSeed;
-      hasFinalResultRef.current = false;
-
-      setError(null);
-      setInterimTranscript('');
-      setTranscript(cleanSeed);
-
-      const runId = activeRunIdRef.current + 1;
-      activeRunIdRef.current = runId;
+      sessionFinalRef.current = '';
 
       try {
         const recognition = new SpeechRecognitionAPI();
         recognition.lang = 'te-IN';
-        recognition.continuous = false;
+        recognition.continuous = true;
         recognition.interimResults = true;
         recognition.maxAlternatives = 1;
 
@@ -134,12 +172,23 @@ export function useSpeechRecognition() {
 
           let finalJoined = '';
           let interimJoined = '';
+          let lowestFinalConfidence = 1;
 
           for (let i = 0; i < event.results.length; i += 1) {
             const result = event.results[i];
-            const textSegment = result[0]?.transcript || '';
+            const alt = result[0];
+            const textSegment = (alt?.transcript || '').trim();
+            if (!textSegment) continue;
+
             if (result.isFinal) {
               finalJoined += `${textSegment} `;
+              if (
+                typeof alt?.confidence === 'number' &&
+                alt.confidence > 0 &&
+                alt.confidence < lowestFinalConfidence
+              ) {
+                lowestFinalConfidence = alt.confidence;
+              }
             } else {
               interimJoined += `${textSegment} `;
             }
@@ -150,6 +199,7 @@ export function useSpeechRecognition() {
 
           const cleanFinal = finalJoined.replace(/\s+/g, ' ').trim();
           if (cleanFinal) {
+            sessionFinalRef.current = cleanFinal;
             hasFinalResultRef.current = true;
             const confirmedCombined = [baseTextRef.current, cleanFinal]
               .filter(Boolean)
@@ -157,13 +207,34 @@ export function useSpeechRecognition() {
               .replace(/\s+/g, ' ')
               .trim();
             setTranscript(confirmedCombined);
+
+            if (lowestFinalConfidence < LOW_CONFIDENCE_THRESHOLD) {
+              setConfidenceWarning(SPEECH_WARNINGS.LOW_CONFIDENCE);
+            }
+          }
+        };
+
+        recognition.onnomatch = () => {
+          if (!isMountedRef.current || activeRunIdRef.current !== runId) return;
+          if (!shouldKeepListeningRef.current) {
+            hasErrorRef.current = true;
+            setError(SPEECH_ERRORS.UNCLEAR_SPEECH);
           }
         };
 
         recognition.onerror = (event) => {
           if (!isMountedRef.current || activeRunIdRef.current !== runId) return;
 
+          // Ignore transient no-speech timeouts while keeping continuous recording alive
+          if (event.error === 'no-speech' && shouldKeepListeningRef.current) {
+            detachAndClearRecognition(recognition);
+            return;
+          }
+
           if (event.error !== 'aborted') {
+            shouldKeepListeningRef.current = false;
+            clearRestartTimer();
+            hasErrorRef.current = true;
             setError(mapSpeechError(event.error));
           }
           setIsListening(false);
@@ -175,14 +246,45 @@ export function useSpeechRecognition() {
           detachAndClearRecognition(recognition);
           if (!isMountedRef.current || activeRunIdRef.current !== runId) return;
 
-          setIsListening(false);
+          // Commit finalized words from this cycle before any restart
+          if (sessionFinalRef.current) {
+            baseTextRef.current = [baseTextRef.current, sessionFinalRef.current]
+              .filter(Boolean)
+              .join(' ')
+              .replace(/\s+/g, ' ')
+              .trim();
+            sessionFinalRef.current = '';
+          }
+
           setInterimTranscript('');
+
+          // Keep recording continuously across browser silence timeouts until user stops or accepts
+          if (shouldKeepListeningRef.current) {
+            clearRestartTimer();
+            restartTimerRef.current = setTimeout(() => {
+              restartTimerRef.current = null;
+              launchRecognitionInstance(runId);
+            }, 120);
+            return;
+          }
+
+          setIsListening(false);
+
+          if (
+            !hasFinalResultRef.current &&
+            !hasErrorRef.current &&
+            !baseTextRef.current
+          ) {
+            setError(SPEECH_ERRORS.UNCLEAR_SPEECH);
+          }
         };
 
         recognitionRef.current = recognition;
         recognition.start();
         return true;
       } catch (err) {
+        shouldKeepListeningRef.current = false;
+        clearRestartTimer();
         detachAndClearRecognition(recognitionRef.current);
         if (err?.name === 'InvalidStateError' || err?.name === 'NotReadableError') {
           setError(SPEECH_ERRORS.MIC_BUSY);
@@ -193,18 +295,63 @@ export function useSpeechRecognition() {
         return false;
       }
     },
-    [SpeechRecognitionAPI, detachAndClearRecognition]
+    [SpeechRecognitionAPI, clearRestartTimer, detachAndClearRecognition]
+  );
+
+  const startListening = useCallback(
+    (seedText = '') => {
+      const now = Date.now();
+      if (now - lastActionAtRef.current < CLICK_DEBOUNCE_MS) {
+        return false;
+      }
+      lastActionAtRef.current = now;
+
+      if (!SpeechRecognitionAPI) {
+        setError(SPEECH_ERRORS.UNSUPPORTED);
+        return false;
+      }
+
+      if (recognitionRef.current || shouldKeepListeningRef.current) {
+        setError(SPEECH_ERRORS.MIC_BUSY);
+        return false;
+      }
+
+      const cleanSeed = typeof seedText === 'string' ? seedText.trim() : '';
+      lastSeedRef.current = cleanSeed;
+      baseTextRef.current = cleanSeed;
+      sessionFinalRef.current = '';
+      hasFinalResultRef.current = Boolean(cleanSeed);
+      hasErrorRef.current = false;
+      shouldKeepListeningRef.current = true;
+
+      setError(null);
+      setConfidenceWarning(null);
+      setInterimTranscript('');
+      setTranscript(cleanSeed);
+
+      const runId = activeRunIdRef.current + 1;
+      activeRunIdRef.current = runId;
+
+      return launchRecognitionInstance(runId);
+    },
+    [SpeechRecognitionAPI, launchRecognitionInstance]
   );
 
   const retryListening = useCallback(() => {
+    lastActionAtRef.current = 0;
+    shouldKeepListeningRef.current = false;
+    clearRestartTimer();
     setError(null);
+    setConfidenceWarning(null);
     return startListening(lastSeedRef.current);
-  }, [startListening]);
+  }, [clearRestartTimer, startListening]);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      shouldKeepListeningRef.current = false;
+      clearRestartTimer();
       activeRunIdRef.current += 1;
       const active = recognitionRef.current;
       if (active) {
@@ -216,7 +363,7 @@ export function useSpeechRecognition() {
         }
       }
     };
-  }, [detachAndClearRecognition]);
+  }, [clearRestartTimer, detachAndClearRecognition]);
 
   return {
     isSupported,
@@ -225,6 +372,7 @@ export function useSpeechRecognition() {
     transcript,
     setTranscript,
     error,
+    confidenceWarning,
     clearError,
     resetTranscript,
     startListening,
