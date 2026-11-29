@@ -35,6 +35,8 @@ export function VoiceAssistantView({
   onConfirmSendDraft,
   onSendText,
   onToggleSpeak,
+  onReplaySpeak,
+  onStopSpeak,
   onSaveToNotes,
   onNewConversation,
 }) {
@@ -116,6 +118,7 @@ export function VoiceAssistantView({
 
                 <SpeakerButton
                   prominent
+                  replayLabel="మళ్లీ వినండి"
                   isSpeaking={speakingMessageId === activeExchange.id}
                   isLoading={loadingMessageId === activeExchange.id}
                   onToggle={() =>
@@ -124,6 +127,13 @@ export function VoiceAssistantView({
                       activeExchange.voiceText || activeExchange.answer
                     )
                   }
+                  onReplay={() =>
+                    onReplaySpeak(
+                      activeExchange.id,
+                      activeExchange.voiceText || activeExchange.answer
+                    )
+                  }
+                  onStop={onStopSpeak}
                 />
               </div>
 

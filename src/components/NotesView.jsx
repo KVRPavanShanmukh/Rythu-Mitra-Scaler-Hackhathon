@@ -13,13 +13,16 @@ import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { formatTeluguTimestamp } from '../utils/storage';
 import { SpeakerButton } from './SpeakerButton';
 
-const CROP_OPTIONS = ['వరి', 'మిర్చి', 'పత్తి', 'వేరుశనగ', 'టమాటా', 'ఇతర'];
+const CROP_OPTIONS = ['వరి', 'మిర్చి', 'పత్తి', 'వేరుశనగ', 'మొక్కజొన్న', 'ఇతర'];
 
 export function NotesView({
   notes,
   speakingMessageId,
   loadingMessageId,
+  ttsNotice,
   onToggleSpeak,
+  onReplaySpeak,
+  onStopSpeak,
   onAddNote,
   onUpdateNote,
   onDeleteNote,
@@ -95,6 +98,15 @@ export function NotesView({
         </p>
       </div>
 
+      {ttsNotice && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-sm font-medium text-[#991B1B]"
+        >
+          {ttsNotice}
+        </div>
+      )}
+
       {/* Add Personal Voice or Text Note */}
       <form
         onSubmit={handleSaveNewNote}
@@ -164,7 +176,7 @@ export function NotesView({
           rows={3}
           value={draftText}
           onChange={(e) => setDraftText(e.target.value)}
-          placeholder="ఉదాహరణ: రేపు సాయంత్రం మిర్చి తోటలో లీటరు నీటికి 5 మి.లీ వేప నూనె చల్లాలి..."
+          placeholder="ఉదాహరణ: రేపు ఉదయం పొలంలో నీటి కాలువలు సరిచేయాలి..."
           aria-label="కొత్త నోట్ వివరాలు"
           className="w-full rounded-2xl border border-[#CBE2CF] bg-[#F8FCF9] p-3.5 text-base text-[#13301E] placeholder-[#6B8574] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
         />
@@ -258,17 +270,22 @@ export function NotesView({
                 {!isEditing && (
                   <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[#EDF5EE] pt-4">
                     <SpeakerButton
+                      replayLabel="మళ్లీ వినండి"
                       isSpeaking={speakingMessageId === speakId}
                       isLoading={loadingMessageId === speakId}
                       onToggle={() =>
                         onToggleSpeak(speakId, note.voiceText || note.text)
                       }
+                      onReplay={() =>
+                        onReplaySpeak(speakId, note.voiceText || note.text)
+                      }
+                      onStop={onStopSpeak}
                     />
 
                     <button
                       type="button"
                       onClick={() => handleStartEdit(note)}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#CBE2CF] bg-white px-4 py-2 text-sm font-semibold text-[#145E2F] transition hover:bg-[#E8F5EC]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#CBE2CF] bg-white px-4 py-2 text-sm font-semibold text-[#145E2F] transition hover:bg-[#E8F5EC]"
                     >
                       <Pencil className="h-4 w-4" aria-hidden="true" />
                       <span>మార్చండి</span>
@@ -277,7 +294,7 @@ export function NotesView({
                     <button
                       type="button"
                       onClick={() => onDeleteNote(note.id)}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-sm font-semibold text-[#991B1B] transition hover:bg-[#FEE2E2]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-sm font-semibold text-[#991B1B] transition hover:bg-[#FEE2E2]"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                       <span>తొలగించు</span>

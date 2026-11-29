@@ -1,43 +1,70 @@
-import { Loader2, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, Square, Volume2 } from 'lucide-react';
 
 export function SpeakerButton({
   isSpeaking,
   isLoading = false,
   onToggle,
+  onReplay,
+  onStop,
   prominent = false,
+  replayLabel = 'వినండి',
 }) {
+  const heightClass = prominent
+    ? 'min-h-[46px] px-4 py-2 text-sm sm:px-5 sm:text-base'
+    : 'min-h-[44px] px-4 py-2 text-sm';
+
+  if (isLoading) {
+    return (
+      <button
+        type="button"
+        disabled
+        className={`inline-flex items-center justify-center gap-2 rounded-full border border-[#CBE2CF] bg-[#E8F5EC] font-bold text-[#145E2F] ${heightClass}`}
+      >
+        <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+        <span>సిద్ధమవుతోంది...</span>
+      </button>
+    );
+  }
+
+  if (isSpeaking) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onStop || onToggle}
+          aria-pressed="true"
+          aria-label="మాటను ఆపండి"
+          className={`inline-flex items-center justify-center gap-2 rounded-full bg-[#DC2626] font-bold text-white shadow-sm transition hover:bg-[#B91C1C] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] ${heightClass}`}
+        >
+          <Square className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
+          <span>ఆపండి</span>
+        </button>
+
+        {onReplay && (
+          <button
+            type="button"
+            onClick={onReplay}
+            aria-label="మళ్లీ వినండి"
+            className={`inline-flex items-center justify-center gap-2 rounded-full border border-[#CBE2CF] bg-white font-bold text-[#145E2F] transition hover:bg-[#E8F5EC] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7A3E] ${heightClass}`}
+          >
+            <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>మళ్లీ వినండి</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <button
       type="button"
-      onClick={onToggle}
-      aria-pressed={isSpeaking}
-      aria-label={isSpeaking ? 'మాటను ఆపండి' : 'తెలుగులో వినండి'}
-      className={`inline-flex items-center justify-center gap-2 rounded-full font-bold transition active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7A3E] ${
-        prominent ? 'min-h-[48px] px-5 py-2.5 text-base' : 'min-h-[42px] px-4 py-2 text-sm'
-      } ${
-        isSpeaking
-          ? 'bg-[#DC2626] text-white shadow-sm hover:bg-[#B91C1C]'
-          : isLoading
-            ? 'border border-[#CBE2CF] bg-[#E8F5EC] text-[#145E2F]'
-            : 'bg-[#1B7A3E] text-white shadow-sm hover:bg-[#145E2F]'
-      }`}
+      onClick={onReplay || onToggle}
+      aria-pressed="false"
+      aria-label={replayLabel}
+      className={`inline-flex items-center justify-center gap-2 rounded-full bg-[#1B7A3E] font-bold text-white shadow-sm transition hover:bg-[#145E2F] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7A3E] ${heightClass}`}
     >
-      {isLoading ? (
-        <>
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-          <span>సిద్ధమవుతోంది...</span>
-        </>
-      ) : isSpeaking ? (
-        <>
-          <VolumeX className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>ఆపండి</span>
-        </>
-      ) : (
-        <>
-          <Volume2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>వినండి</span>
-        </>
-      )}
+      <Volume2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+      <span>{replayLabel}</span>
     </button>
   );
 }

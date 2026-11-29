@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { prepareTeluguSpeechText } from '../utils/teluguSpeech';
+import { prepareTeluguSpeechText } from '../utils/teluguSpeech.js';
+
+export const TTS_MESSAGES = {
+  UNSUPPORTED:
+    'ఈ బ్రౌజర్‌లో వాయిస్ సదుపాయం లేదు. దయచేసి పై సలహాను చదవండి.',
+  NO_TELUGU_VOICE:
+    'మీ బ్రౌజర్‌లో తెలుగు వాయిస్ అందుబాటులో లేదు. దయచేసి సలహాను చదవండి (తెలుగు వాయిస్ కోసం Microsoft Edge లేదా Android Chrome వాడండి).',
+  AUTOPLAY_BLOCKED:
+    'ఆటోమేటిక్ వాయిస్‌ను బ్రౌజర్ నిలిపింది. వినడానికి “వినండి” బటన్ నొక్కండి.',
+  PLAYBACK_FAILED:
+    'తెలుగు వాయిస్ ప్లే చేయలేకపోయాము. దయచేసి పై సలహాను చదవండి.',
+};
 
 export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
   const prepared = prepareTeluguSpeechText(text);
@@ -31,7 +42,22 @@ export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
           buffer = candidate;
         } else {
           if (buffer) chunks.push(buffer);
-          buffer = part;
+          if (part.length <= maxChunkLength) {
+            buffer = part;
+          } else {
+            const words = part.split(/\s+/);
+            let wordBuffer = '';
+            for (const word of words) {
+              const nextWordBuffer = wordBuffer ? `${wordBuffer} ${word}` : word;
+              if (nextWordBuffer.length <= maxChunkLength) {
+                wordBuffer = nextWordBuffer;
+              } else {
+                if (wordBuffer) chunks.push(wordBuffer);
+                wordBuffer = word;
+              }
+            }
+            buffer = wordBuffer;
+          }
         }
       }
 
@@ -42,222 +68,221 @@ export function splitIntoSpeechChunks(text, maxChunkLength = 140) {
   return chunks;
 }
 
-function selectBestTeluguVoice(voices) {
+export function selectBestTeluguVoice(voices) {
   if (!voices || voices.length === 0) return null;
   const teluguVoices = voices.filter((v) =>
-    v.lang.toLowerCase().startsWith('te')
+    (v.lang || '').toLowerCase().startsWith('te')
   );
   if (teluguVoices.length === 0) return null;
-  const preferred = teluguVoices.find((v) =>
-    /(natural|google|online|shruti|mohan)/i.test(v.name)
+
+  const exactTeIn = teluguVoices.filter(
+    (v) => (v.lang || '').toLowerCase() === 'te-in'
   );
-  return preferred || teluguVoices[0];
+  const pool = exactTeIn.length > 0 ? exactTeIn : teluguVoices;
+
+  const preferred = pool.find((v) =>
+    /(natural|google|online|shruti|mohan)/i.test(v.name || '')
+  );
+  return preferred || pool[0];
 }
 
 /**
- * Plays natural Telugu neural audio via `/api/tts` (te-IN-ShrutiNeural MP3),
- * with seamless client-side Blob caching and Web Speech Synthesis fallback.
+ * Pure browser Web Speech Synthesis (`te-IN`) hook.
+ * - Cancels any previous speech before starting new speech (prevents overlap).
+ * - Chunks long Telugu responses to prevent Chrome ~15s cutoff.
+ * - Only marks `speakingMessageId` once `onstart` fires (never fakes playback).
+ * - Gracefully reports when Telugu voices are unavailable in the browser.
  */
 export function useTextToSpeech() {
-  const hasSpeechSynthesis =
-    typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const isSupported =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance !== 'undefined';
 
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
-  const [loadingMessageId, setLoadingMessageId] = useState(null);
   const [ttsNotice, setTtsNotice] = useState(null);
+  const [voices, setVoices] = useState([]);
 
-  const audioRef = useRef(null);
-  const activeObjectUrlRef = useRef(null);
-  const blobCacheRef = useRef(new Map());
-  const abortControllerRef = useRef(null);
+  const isMountedRef = useRef(true);
   const sessionCounterRef = useRef(0);
+  const startTimerRef = useRef(null);
   const activeUtteranceRef = useRef(null);
 
-  const cleanupCurrentAudio = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
+  const detachUtterance = useCallback((utterance) => {
+    if (!utterance) return;
+    utterance.onstart = null;
+    utterance.onend = null;
+    utterance.onerror = null;
+    if (activeUtteranceRef.current === utterance) {
+      activeUtteranceRef.current = null;
     }
-    if (audioRef.current) {
-      audioRef.current.onended = null;
-      audioRef.current.onerror = null;
-      audioRef.current.pause();
-      audioRef.current.src = '';
-      audioRef.current = null;
-    }
-    if (activeObjectUrlRef.current) {
-      URL.revokeObjectURL(activeObjectUrlRef.current);
-      activeObjectUrlRef.current = null;
-    }
-    activeUtteranceRef.current = null;
-    if (hasSpeechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
-  }, [hasSpeechSynthesis]);
+  }, []);
+
+  useEffect(() => {
+    if (!isSupported) return undefined;
+
+    const loadVoices = () => {
+      const available = window.speechSynthesis.getVoices() || [];
+      if (isMountedRef.current && available.length > 0) {
+        setVoices(available);
+      }
+    };
+
+    loadVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
+    };
+  }, [isSupported]);
 
   const stop = useCallback(() => {
     sessionCounterRef.current += 1;
-    cleanupCurrentAudio();
-    setLoadingMessageId(null);
-    setSpeakingMessageId(null);
-  }, [cleanupCurrentAudio]);
+    if (startTimerRef.current) {
+      clearTimeout(startTimerRef.current);
+      startTimerRef.current = null;
+    }
+    detachUtterance(activeUtteranceRef.current);
+    if (isSupported) {
+      window.speechSynthesis.cancel();
+    }
+    if (isMountedRef.current) {
+      setSpeakingMessageId(null);
+    }
+  }, [detachUtterance, isSupported]);
 
-  const speakWithBrowserFallback = useCallback(
-    (messageId, text, currentSession) => {
-      if (!hasSpeechSynthesis) {
-        setTtsNotice('వాయిస్ ప్లేబ్యాక్ ప్రస్తుతం అందుబాటులో లేదు.');
-        setSpeakingMessageId(null);
+  const speak = useCallback(
+    (messageId, text, { autoTriggered = false, forceReplay = false } = {}) => {
+      if (!text) return;
+
+      // Toggle off if the user tapped the active speaking button (unless explicit replay)
+      if (!autoTriggered && !forceReplay && speakingMessageId === messageId) {
+        stop();
+        return;
+      }
+
+      // Cancel any previous speech and invalidate stale callbacks before starting new speech
+      stop();
+
+      if (isMountedRef.current) {
+        setTtsNotice(null);
+      }
+
+      if (!isSupported) {
+        if (isMountedRef.current) {
+          setTtsNotice(TTS_MESSAGES.UNSUPPORTED);
+        }
+        return;
+      }
+
+      const availableVoices = window.speechSynthesis.getVoices() || [];
+      const resolvedVoices = availableVoices.length > 0 ? availableVoices : voices;
+      const chosenVoice = selectBestTeluguVoice(resolvedVoices);
+
+      // If browser finished enumerating voices and no Telugu voice exists, report honestly
+      if (resolvedVoices.length > 0 && !chosenVoice) {
+        if (isMountedRef.current) {
+          setSpeakingMessageId(null);
+          setTtsNotice(TTS_MESSAGES.NO_TELUGU_VOICE);
+        }
         return;
       }
 
       const chunks = splitIntoSpeechChunks(text);
-      if (chunks.length === 0) {
-        setSpeakingMessageId(null);
-        return;
-      }
+      if (chunks.length === 0) return;
 
-      const voices = window.speechSynthesis.getVoices();
-      const chosenVoice = selectBestTeluguVoice(voices);
+      const currentSession = sessionCounterRef.current;
 
-      if (voices.length > 0 && !chosenVoice) {
-        setTtsNotice(
-          'ఇంటర్నెట్ కనెక్షన్ లేకపోవడం వల్ల స్థానిక వాయిస్ వాడుతున్నాము; ఈ బ్రౌజర్‌లో తెలుగు వాయిస్ లేదు.'
-        );
-      }
+      const speakChunkAtIndex = (index) => {
+        if (!isMountedRef.current || sessionCounterRef.current !== currentSession) {
+          return;
+        }
 
-      setSpeakingMessageId(messageId);
-
-      const speakChunk = (index) => {
-        if (sessionCounterRef.current !== currentSession) return;
         if (index >= chunks.length) {
-          activeUtteranceRef.current = null;
+          detachUtterance(activeUtteranceRef.current);
           setSpeakingMessageId(null);
           return;
         }
 
-        const utterance = new SpeechSynthesisUtterance(chunks[index]);
+        const utterance = new window.SpeechSynthesisUtterance(chunks[index]);
         utterance.lang = chosenVoice?.lang || 'te-IN';
         utterance.rate = 0.94;
-        if (chosenVoice) utterance.voice = chosenVoice;
+        utterance.pitch = 1.0;
+
+        if (chosenVoice) {
+          utterance.voice = chosenVoice;
+        }
+
+        utterance.onstart = () => {
+          if (!isMountedRef.current || sessionCounterRef.current !== currentSession) {
+            return;
+          }
+          setSpeakingMessageId(messageId);
+        };
 
         utterance.onend = () => {
-          if (sessionCounterRef.current !== currentSession) return;
-          speakChunk(index + 1);
+          detachUtterance(utterance);
+          if (!isMountedRef.current || sessionCounterRef.current !== currentSession) {
+            return;
+          }
+          speakChunkAtIndex(index + 1);
         };
-        utterance.onerror = () => {
-          if (sessionCounterRef.current !== currentSession) return;
-          activeUtteranceRef.current = null;
+
+        utterance.onerror = (event) => {
+          detachUtterance(utterance);
+          if (!isMountedRef.current || sessionCounterRef.current !== currentSession) {
+            return;
+          }
           setSpeakingMessageId(null);
+
+          if (event?.error === 'interrupted' || event?.error === 'canceled') {
+            return;
+          }
+          if (event?.error === 'not-allowed') {
+            setTtsNotice(TTS_MESSAGES.AUTOPLAY_BLOCKED);
+          } else if (
+            event?.error === 'language-unavailable' ||
+            event?.error === 'voice-unavailable'
+          ) {
+            setTtsNotice(TTS_MESSAGES.NO_TELUGU_VOICE);
+          } else {
+            setTtsNotice(TTS_MESSAGES.PLAYBACK_FAILED);
+          }
         };
 
         activeUtteranceRef.current = utterance;
         window.speechSynthesis.speak(utterance);
       };
 
-      setTimeout(() => speakChunk(0), 60);
+      // Small delay after cancel() prevents Chrome/Windows from dropping the first chunk
+      startTimerRef.current = setTimeout(() => {
+        startTimerRef.current = null;
+        speakChunkAtIndex(0);
+      }, 60);
     },
-    [hasSpeechSynthesis]
-  );
-
-  const speak = useCallback(
-    async (messageId, text, { autoTriggered = false } = {}) => {
-      if (!text) return;
-
-      if (!autoTriggered && (speakingMessageId === messageId || loadingMessageId === messageId)) {
-        stop();
-        return;
-      }
-
-      stop();
-      setTtsNotice(null);
-
-      const currentSession = sessionCounterRef.current;
-
-      try {
-        let blob = blobCacheRef.current.get(text);
-
-        if (!blob) {
-          setLoadingMessageId(messageId);
-          const controller = new AbortController();
-          abortControllerRef.current = controller;
-
-          const response = await fetch('/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text }),
-            signal: controller.signal,
-          });
-
-          if (!response.ok) {
-            throw new Error(`TTS HTTP ${response.status}`);
-          }
-
-          blob = await response.blob();
-          if (blobCacheRef.current.size >= 30) {
-            const firstKey = blobCacheRef.current.keys().next().value;
-            blobCacheRef.current.delete(firstKey);
-          }
-          blobCacheRef.current.set(text, blob);
-        }
-
-        if (sessionCounterRef.current !== currentSession) return;
-
-        setLoadingMessageId(null);
-        const objectUrl = URL.createObjectURL(blob);
-        activeObjectUrlRef.current = objectUrl;
-
-        const audio = new Audio(objectUrl);
-        audioRef.current = audio;
-
-        audio.onended = () => {
-          if (sessionCounterRef.current !== currentSession) return;
-          cleanupCurrentAudio();
-          setSpeakingMessageId(null);
-        };
-
-        audio.onerror = () => {
-          if (sessionCounterRef.current !== currentSession) return;
-          cleanupCurrentAudio();
-          speakWithBrowserFallback(messageId, text, currentSession);
-        };
-
-        setSpeakingMessageId(messageId);
-        await audio.play();
-      } catch (err) {
-        if (err?.name === 'AbortError' || sessionCounterRef.current !== currentSession) {
-          return;
-        }
-        setLoadingMessageId(null);
-
-        if (err?.name === 'NotAllowedError') {
-          // Browser blocked automatic playback; keep the Listen button ready for one tap
-          cleanupCurrentAudio();
-          setSpeakingMessageId(null);
-          return;
-        }
-
-        speakWithBrowserFallback(messageId, text, currentSession);
-      }
-    },
-    [
-      cleanupCurrentAudio,
-      loadingMessageId,
-      speakWithBrowserFallback,
-      speakingMessageId,
-      stop,
-    ]
+    [detachUtterance, isSupported, speakingMessageId, stop, voices]
   );
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       sessionCounterRef.current += 1;
-      cleanupCurrentAudio();
+      if (startTimerRef.current) {
+        clearTimeout(startTimerRef.current);
+        startTimerRef.current = null;
+      }
+      detachUtterance(activeUtteranceRef.current);
+      if (isSupported) {
+        window.speechSynthesis.cancel();
+      }
     };
-  }, [cleanupCurrentAudio]);
+  }, [detachUtterance, isSupported]);
 
   return {
+    isSupported,
     speakingMessageId,
-    loadingMessageId,
+    loadingMessageId: null,
     ttsNotice,
     speak,
     stop,

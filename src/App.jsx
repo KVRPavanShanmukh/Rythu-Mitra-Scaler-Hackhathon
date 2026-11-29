@@ -38,6 +38,7 @@ export function App() {
   const responseTimerRef = useRef(null);
   const isProcessingRef = useRef(false);
   const lastSubmissionRef = useRef({ text: '', at: 0 });
+  const sessionContextRef = useRef([]);
   const historyRef = useRef(historyItems);
   historyRef.current = historyItems;
   const farmerRef = useRef(farmer);
@@ -243,7 +244,7 @@ export function App() {
         clearTimeout(responseTimerRef.current);
       }
 
-      const historySnapshot = historyRef.current;
+      const sessionSnapshot = sessionContextRef.current;
       const currentFarmer = farmerRef.current;
       const slangId = currentFarmer?.slangId || 'coastal';
 
@@ -253,7 +254,7 @@ export function App() {
           voiceText,
           cropLabel,
           links,
-        } = getAgriculturalAdviceWithMeta(cleaned, historySnapshot, slangId);
+        } = getAgriculturalAdviceWithMeta(cleaned, sessionSnapshot, slangId);
 
         const exchange = {
           id: createId('qa'),
@@ -267,6 +268,7 @@ export function App() {
           createdAt: new Date().toISOString(),
         };
 
+        sessionContextRef.current = [exchange, ...sessionContextRef.current];
         const nextHistory = [exchange, ...historyRef.current];
         setActiveExchange(exchange);
         setHistoryItems(nextHistory);
@@ -317,6 +319,7 @@ export function App() {
     stopSpeaking();
     clearMicError();
     resetTranscript();
+    sessionContextRef.current = [];
     isProcessingRef.current = false;
     setIsProcessing(false);
     setActiveExchange(null);
@@ -405,6 +408,7 @@ export function App() {
   const handleContinueFromHistory = useCallback(
     (item) => {
       stopSpeaking();
+      sessionContextRef.current = item ? [item] : [];
       setActiveExchange(item);
       setActiveTab('speak');
     },
@@ -506,6 +510,8 @@ export function App() {
             onConfirmSendDraft={handleConfirmSendDraft}
             onSendText={handleFarmerMessage}
             onToggleSpeak={speak}
+            onReplaySpeak={(id, text) => speak(id, text, { forceReplay: true })}
+            onStopSpeak={stopSpeaking}
             onSaveToNotes={handleSaveExchangeToNotes}
             onNewConversation={handleNewConversation}
           />
@@ -517,7 +523,10 @@ export function App() {
             savedSourceIds={savedSourceIds}
             speakingMessageId={speakingMessageId}
             loadingMessageId={loadingMessageId}
+            ttsNotice={ttsNotice}
             onToggleSpeak={speak}
+            onReplaySpeak={(id, text) => speak(id, text, { forceReplay: true })}
+            onStopSpeak={stopSpeaking}
             onSaveToNotes={handleSaveExchangeToNotes}
             onContinueTopic={handleContinueFromHistory}
             onClearHistory={handleClearHistory}
@@ -530,7 +539,10 @@ export function App() {
             notes={notes}
             speakingMessageId={speakingMessageId}
             loadingMessageId={loadingMessageId}
+            ttsNotice={ttsNotice}
             onToggleSpeak={speak}
+            onReplaySpeak={(id, text) => speak(id, text, { forceReplay: true })}
+            onStopSpeak={stopSpeaking}
             onAddNote={handleAddPersonalNote}
             onUpdateNote={handleUpdateNote}
             onDeleteNote={handleDeleteNote}

@@ -13,7 +13,10 @@ export function HistoryView({
   savedSourceIds,
   speakingMessageId,
   loadingMessageId,
+  ttsNotice,
   onToggleSpeak,
+  onReplaySpeak,
+  onStopSpeak,
   onSaveToNotes,
   onContinueTopic,
   onClearHistory,
@@ -43,6 +46,15 @@ export function HistoryView({
           </button>
         )}
       </div>
+
+      {ttsNotice && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-sm font-medium text-[#991B1B]"
+        >
+          {ttsNotice}
+        </div>
+      )}
 
       {historyItems.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-[#D7E8DA] bg-white px-6 py-12 text-center shadow-sm">
@@ -104,11 +116,16 @@ export function HistoryView({
 
                 <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[#EDF5EE] pt-4">
                   <SpeakerButton
+                    replayLabel="మళ్లీ వినండి"
                     isSpeaking={speakingMessageId === speakId}
                     isLoading={loadingMessageId === speakId}
                     onToggle={() =>
                       onToggleSpeak(speakId, item.voiceText || item.answer)
                     }
+                    onReplay={() =>
+                      onReplaySpeak(speakId, item.voiceText || item.answer)
+                    }
+                    onStop={onStopSpeak}
                   />
 
                   <button
