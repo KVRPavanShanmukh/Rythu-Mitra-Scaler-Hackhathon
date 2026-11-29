@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
   FlaskConical,
   Loader2,
   Play,
@@ -15,13 +16,14 @@ import {
 
 /**
  * Temporary Development-Only Voice Comparison Screen.
- * Plays all five configured neural voices directly via `/api/tts` and `speechFormatter.js`,
- * without browser TTS fallback, and without changing saved language/user preferences.
+ * Plays all five configured neural voices via `/api/tts` without browser fallback,
+ * and shows the actual returned server voice/provider/locale metadata on each card.
  */
 export function VoiceTestingView({ onBack }) {
   const [playingId, setPlayingId] = useState(null);
   const [loadingId, setLoadingId] = useState(null);
   const [errorById, setErrorById] = useState({});
+  const [verifiedMetaById, setVerifiedMetaById] = useState({});
 
   const isMountedRef = useRef(true);
   const playerRef = useRef(null);
@@ -34,6 +36,9 @@ export function VoiceTestingView({ onBack }) {
         if ('loadingId' in patch) setLoadingId(patch.loadingId);
         if (patch.errorById) {
           setErrorById((prev) => ({ ...prev, ...patch.errorById }));
+        }
+        if (patch.verifiedMetaById) {
+          setVerifiedMetaById((prev) => ({ ...prev, ...patch.verifiedMetaById }));
         }
       },
     });
@@ -55,13 +60,15 @@ export function VoiceTestingView({ onBack }) {
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-[#FEF3C7] px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-[#92400E]">
               <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Temporary Dev Utility • Neural TTS Test Bench</span>
+              <span>Temporary Dev Utility • Neural TTS Voice Verification</span>
             </div>
             <h1 className="mt-2 text-xl font-bold text-[#13301E] sm:text-2xl">
               South Indian Neural Voice Comparison (5 Voices)
             </h1>
             <p className="mt-0.5 text-xs font-medium text-[#4B6855] sm:text-sm">
-              Calls <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">/api/tts</code> strictly with each language&apos;s primary neural voice and SSML formatting. Browser fallback is disabled here.
+              Plays cohesive multi-sentence samples using one locked voice per card via{' '}
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">/api/tts</code>{' '}
+              (no browser fallback, no mid-response voice switching).
             </p>
           </div>
 
@@ -83,6 +90,17 @@ export function VoiceTestingView({ onBack }) {
             const isLoading = loadingId === card.id;
             const isPlaying = playingId === card.id;
             const cardError = errorById[card.id];
+            const verifiedMeta = verifiedMetaById[card.id];
+
+            const statusLabel = isLoading
+              ? 'Loading audio...'
+              : isPlaying
+                ? 'Playing...'
+                : cardError
+                  ? 'Error'
+                  : verifiedMeta
+                    ? 'Verified & Played'
+                    : 'Ready';
 
             return (
               <article
@@ -97,7 +115,7 @@ export function VoiceTestingView({ onBack }) {
                   <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#EDF5EE] pb-3">
                     <div>
                       <span className="text-xs font-bold text-[#4B6855]">
-                        Card {index + 1} • {card.locale}
+                        Card {index + 1} • {card.locale} • Provider: {card.providerName}
                       </span>
                       <h2 className="text-lg font-bold text-[#13301E]">
                         {card.languageDisplayName} — {card.speakerName}
@@ -118,7 +136,7 @@ export function VoiceTestingView({ onBack }) {
                         {card.gender}
                       </span>
                       <span className="rounded-full border border-[#D7E8DA] bg-[#F7FBF8] px-2.5 py-0.5 text-[11px] font-semibold text-[#4B6855]">
-                        Style: {card.style}
+                        {statusLabel}
                       </span>
                     </div>
                   </div>
@@ -126,6 +144,15 @@ export function VoiceTestingView({ onBack }) {
                   <p className="mt-3 rounded-2xl border border-[#EDF5EE] bg-[#F8FCF9] p-3.5 text-sm leading-relaxed text-[#13301E]">
                     {card.sampleText}
                   </p>
+
+                  {verifiedMeta && (
+                    <div className="mt-2.5 flex items-start gap-1.5 rounded-xl border border-[#CBE2CF] bg-[#E8F5EC] px-3 py-2 text-[11px] font-semibold text-[#145E2F]">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        Server returned: <code className="font-mono">{verifiedMeta.voiceId}</code> ({verifiedMeta.gender}, {verifiedMeta.locale}, {verifiedMeta.provider}, {verifiedMeta.segmentCount} request)
+                      </span>
+                    </div>
+                  )}
 
                   {cardError && (
                     <div

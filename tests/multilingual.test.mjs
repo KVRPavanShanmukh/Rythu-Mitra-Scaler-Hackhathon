@@ -358,14 +358,31 @@ test('18. Neural TTS voice registry & providers use exact requested primary voic
     assert.equal(profile.providers.neural.verified, true);
     assert.equal(profile.providers.neural.requiresCredentials, false);
 
-    const segments = buildSpeechSegments(
+    const cohesive = buildSpeechSegments(
       'First step ready.\nWhat should we check next?',
       'FRIENDLY',
       lang
     );
-    assert.equal(segments.length, 2);
-    assert.equal(segments[0].languageId, lang);
-    assert.equal(segments[1].style, 'CURIOUS');
+    assert.equal(cohesive.length, 1);
+    assert.equal(cohesive[0].languageId, lang);
+    assert.equal(cohesive[0].voiceId, cfg.voice);
+    assert.equal(cohesive[0].style, 'FRIENDLY');
+
+    const chunked = buildSpeechSegments(
+      'First sentence ready. Second sentence next. Third sentence done.',
+      'EMPATHETIC',
+      lang,
+      25
+    );
+    assert.ok(chunked.length >= 3);
+    for (const seg of chunked) {
+      assert.equal(seg.voiceId, cfg.voice);
+      assert.equal(seg.languageId, lang);
+      assert.equal(seg.locale, cfg.locale);
+      assert.equal(seg.style, 'EMPATHETIC');
+      assert.equal(seg.neuralRate, chunked[0].neuralRate);
+      assert.equal(seg.neuralPitch, chunked[0].neuralPitch);
+    }
   }
 
   // Ensure removed female Kannada/Malayalam voices are never resolved as primary or fallback
@@ -611,6 +628,175 @@ test('Voice Testing Screen: 5 exact cards, neural-only playback, immediate stop,
     await player.playSample(VOICE_TEST_SAMPLES[2]); // ta triggers error
     const errState = states.find((s) => s.errorById?.['voice-test-ta']);
     assert.match(errState.errorById['voice-test-ta'], /Neural TTS HTTP 500/);
+  } finally {
+    URL.createObjectURL = originalCreateObjUrl;
+    URL.revokeObjectURL = originalRevokeObjUrl;
+  }
+});
+
+test('Phase 2 Pronunciation Normalization: native-script safety, unit boundaries, and no ?. collisions', async () => {
+  const { prepareSpeechText } = await import('../src/services/tts/speechFormatter.js');
+  const { PRONUNCIATION_TEST_CASES } = await import('../src/services/tts/voiceTestSamples.js');
+
+  // Telugu unit normalization must NEVER corrupt గ్రామము/గ్రామం
+  const teLocal = prepareSpeechText(PRONUNCIATION_TEST_CASES.te.localService, 'te');
+  assert.match(teLocal, /గ్రామం/);
+  assert.equal(/గ్రాములమం/.test(teLocal), false);
+  assert.match(teLocal, /రైతు సేవా కేంద్రం/);
+
+  const teUnit = prepareSpeechText('మొక్కకు 10 గ్రా. మరియు 5 మి.లీ. కలపండి', 'te');
+  assert.match(teUnit, /10 గ్రాములు/);
+  assert.match(teUnit, /5 మిల్లీ లీటర్లు/);
+
+  // Questions across newlines must not leave ?. collisions
+  const teQ = prepareSpeechText('మీ వరి పంట దెబ్బతిందా?\nకంగారు పడకండి.', 'te');
+  assert.equal(/\?\./.test(teQ), false);
+
+  // Tamil / Kannada / Malayalam acronyms stay in native script (no English injection)
+  assert.match(prepareSpeechText(PRONUNCIATION_TEST_CASES.ta.localService, 'ta'), /வேளாண் விரிவாக்க மையம்/);
+  assert.equal(/Rythu Seva Kendra/.test(prepareSpeechText(PRONUNCIATION_TEST_CASES.ta.localService, 'ta')), false);
+  assert.match(prepareSpeechText(PRONUNCIATION_TEST_CASES.kn.localService, 'kn'), /ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ/);
+  assert.match(prepareSpeechText(PRONUNCIATION_TEST_CASES.ml.localService, 'ml'), /കൃഷിഭവൻ/);
+
+  // Every language covers all 8 pronunciation domains cleanly
+  for (const lang of ['en', 'te', 'ta', 'kn', 'ml']) {
+    const cases = PRONUNCIATION_TEST_CASES[lang];
+    for (const [domain, phrase] of Object.entries(cases)) {
+      const prepared = prepareSpeechText(phrase, lang);
+      assert.ok(prepared.length > 0, `Empty prepared text for ${lang}.${domain}`);
+    }
+  }
+});
+
+test('Phase 5 Voice Lock Consistency: multi-sentence coordinator keeps one voice, one provider, zero mixed fallback', async () => {
+  const { createTtsCoordinator } = await import('../src/services/tts/ttsProvider.js');
+  const { SPEECH_STYLES } = await import('../src/services/tts/speechStyle.js');
+  const { VOICE_TEST_SAMPLES } = await import('../src/services/tts/voiceTestSamples.js');
+
+  assert.equal(Object.values(SPEECH_STYLES).length, 7);
+  assert.ok(SPEECH_STYLES.INFORMATIVE);
+
+  const originalCreateObjUrl = URL.createObjectURL;
+  const originalRevokeObjUrl = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:mock-tts';
+  URL.revokeObjectURL = () => {};
+
+  try {
+    // 1. Multi-sentence (>3 sentences) cohesive check across all 5 languages
+    for (const sample of VOICE_TEST_SAMPLES) {
+      const calls = [];
+      let browserCalled = 0;
+      const coordinator = createTtsCoordinator({
+        neuralProvider: {
+          async fetchAudioPayload(seg, locked) {
+            calls.push({ seg, locked });
+            return {
+              blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }),
+              meta: {
+                voiceId: locked.voiceName,
+                languageId: locked.languageId,
+                locale: locked.locale,
+                gender: locked.gender,
+                provider: 'msedge-tts',
+              },
+            };
+          },
+          abortAll() {},
+        },
+        browserProvider: {
+          refreshVoices() {},
+          stop() {},
+          speakSegment() {
+            browserCalled += 1;
+          },
+        },
+        createAudio: () => ({
+          onended: null,
+          onerror: null,
+          src: '',
+          pause() {},
+          async play() {},
+        }),
+      });
+
+      await coordinator.speak('msg-1', sample.sampleText, {
+        languageId: sample.languageId,
+        style: sample.style,
+      });
+
+      assert.ok(calls.length >= 1);
+      for (const call of calls) {
+        assert.equal(call.locked.voiceName, sample.voiceId);
+        assert.equal(call.locked.languageId, sample.languageId);
+        assert.equal(call.locked.locale, sample.locale);
+        assert.equal(call.seg.voiceId, sample.voiceId);
+      }
+      assert.equal(browserCalled, 0);
+      coordinator.stop();
+    }
+
+    // 2. Consistent whole-response fallback when neural fails (never mixes neural + browser)
+    const fallbackStates = [];
+    const fallbackSpokenSegments = [];
+    const fallbackCoord = createTtsCoordinator({
+      onStateChange: (s) => fallbackStates.push(s),
+      neuralProvider: {
+        async fetchAudioPayload() {
+          throw new Error('Network offline');
+        },
+        abortAll() {},
+      },
+      browserProvider: {
+        refreshVoices() {},
+        stop() {},
+        speakSegment(seg, opts) {
+          fallbackSpokenSegments.push({ seg, lang: opts.languageId });
+          opts.onStart?.();
+          opts.onEnd?.();
+        },
+      },
+    });
+
+    await fallbackCoord.speak(
+      'msg-fb',
+      'Sentence one here. Sentence two here. Sentence three here.',
+      { languageId: 'te', style: 'REASSURING' }
+    );
+    await new Promise((r) => setTimeout(r, 90));
+
+    assert.ok(fallbackSpokenSegments.length >= 1);
+    assert.equal(fallbackSpokenSegments[0].lang, 'te');
+    assert.ok(
+      fallbackStates.some((s) => s.activeProvider === 'browser' && s.ttsNotice)
+    );
+    fallbackCoord.stop();
+
+    // 3. Server voice-mismatch header protection
+    const { createNeuralTtsProvider } = await import('../src/services/tts/neuralTtsProvider.js');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Map([
+        ['X-Rythu-Tts-Voice', 'te-IN-MohanNeural'],
+        ['X-Rythu-Tts-Lang', 'te'],
+      ]),
+      async blob() {
+        return new Blob([new Uint8Array([1, 2])], { type: 'audio/mpeg' });
+      },
+    });
+    try {
+      const p = createNeuralTtsProvider();
+      await assert.rejects(
+        () =>
+          p.fetchAudioPayload(
+            { text: 'నమస్కారం', neuralRate: 0.95, neuralPitch: '+0Hz' },
+            'te'
+          ),
+        /Voice identity mismatch/
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   } finally {
     URL.createObjectURL = originalCreateObjUrl;
     URL.revokeObjectURL = originalRevokeObjUrl;

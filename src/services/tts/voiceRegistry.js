@@ -1,14 +1,17 @@
 /**
  * Multilingual Voice Registry (`language -> provider -> voice -> capabilities`).
  *
- * Every voice identifier listed below was queried and tested directly via
- * `msedge-tts` `getVoices()` and SSML synthesis probes on 2026-11-29.
+ * Deterministic Primary Voice & Gender Configuration:
+ * 1. English (India):   en-IN-NeerjaExpressiveNeural (Female)
+ * 2. Telugu (India):    te-IN-ShrutiNeural           (Female)
+ * 3. Tamil (India):     ta-IN-PallaviNeural          (Female)
+ * 4. Kannada (India):   kn-IN-GaganNeural            (Male)
+ * 5. Malayalam (India): ml-IN-MidhunNeural           (Male)
  *
- * Honest capability boundary:
- * - All five South Indian / Indian English voices support SSML `<prosody>` (`rate` and `pitch`).
- * - None expose native `<mstts:express-as style="...">` emotion tags over the free consumer `msedge-tts` endpoint.
- * - None generate sub-regional spoken accents (e.g. Kongu vs Madurai Tamil); they speak standard Indian voices.
- * - Zero API keys or paid accounts are required for either `msedge-tts` neural voices or Web `SpeechSynthesis`.
+ * All five voices support SSML `<prosody>` (`rate` and `pitch`) inside a single `<voice>` wrapper.
+ * None support `<mstts:express-as>` emotion tags or `<break>` tags over `msedge-tts` consumer WebSockets,
+ * and none generate district-level sub-regional spoken accents.
+ * Zero API keys or paid accounts are required.
  */
 
 import { normalizeLanguageId } from '../i18n/languageConfig.js';
@@ -21,7 +24,7 @@ export const VOICE_REGISTRY = {
       neural: {
         providerName: 'msedge-tts',
         voiceName: 'en-IN-NeerjaExpressiveNeural',
-        alternateVoices: ['en-IN-NeerjaNeural'],
+        alternateVoices: [],
         locale: 'en-IN',
         gender: 'Female',
         verified: true,
@@ -187,10 +190,7 @@ export const VOICE_REGISTRY = {
 };
 
 export const ALLOWED_NEURAL_VOICES = new Set(
-  Object.values(VOICE_REGISTRY).flatMap((entry) => [
-    entry.providers.neural.voiceName,
-    ...(entry.providers.neural.alternateVoices || []),
-  ])
+  Object.values(VOICE_REGISTRY).map((entry) => entry.providers.neural.voiceName)
 );
 
 export function getVoiceProfile(languageId) {
@@ -198,15 +198,26 @@ export function getVoiceProfile(languageId) {
   return VOICE_REGISTRY[normalized] || VOICE_REGISTRY.en;
 }
 
-export function resolveNeuralVoice(languageId, requestedVoice) {
+/**
+ * Deterministic primary voice resolution per language.
+ * Never rotates alternates or switches genders.
+ */
+export function resolveNeuralVoice(languageId) {
+  return getVoiceProfile(languageId).providers.neural.voiceName;
+}
+
+/**
+ * Creates an immutable voice lock for a single assistant response so voice ID,
+ * locale, gender, and provider remain identical across every segment and playback cycle.
+ */
+export function lockVoiceConfiguration(languageId) {
   const profile = getVoiceProfile(languageId);
   const neural = profile.providers.neural;
-  if (
-    requestedVoice &&
-    (requestedVoice === neural.voiceName ||
-      neural.alternateVoices?.includes(requestedVoice))
-  ) {
-    return requestedVoice;
-  }
-  return neural.voiceName;
+  return Object.freeze({
+    languageId: profile.languageId,
+    locale: neural.locale,
+    voiceName: neural.voiceName,
+    gender: neural.gender,
+    providerName: neural.providerName,
+  });
 }

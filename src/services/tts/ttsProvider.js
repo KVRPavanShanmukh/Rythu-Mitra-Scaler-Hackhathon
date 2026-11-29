@@ -6,20 +6,45 @@ import {
   createBrowserTtsProvider,
   getBrowserTtsMessages,
 } from './browserTtsProvider.js';
-import { resolveNeuralVoice } from './voiceRegistry.js';
+import { lockVoiceConfiguration } from './voiceRegistry.js';
+
+const IS_DEV =
+  (typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV)) ||
+  (typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production');
+
+function logTtsDiagnostics(details) {
+  if (!IS_DEV || typeof console === 'undefined') return;
+  console.info('[RythuMitra TTS]', {
+    language: details.languageId,
+    locale: details.locale,
+    voiceId: details.voiceId,
+    gender: details.gender,
+    provider: details.provider,
+    segmentCount: details.segmentCount,
+    fallbackActivated: details.fallbackActivated,
+    fallbackReason: details.fallbackReason || null,
+  });
+}
 
 /**
- * Provider-Independent Multilingual TTS Coordinator.
- * - Routes each language (`en`, `te`, `ta`, `kn`, `ml`) to its configured primary neural voice
- *   via `/api/tts` with sentence-level SSML prosody and background segment prefetching.
- * - Falls back strictly to a same-language, gender-compatible browser voice via `browserTtsProvider`
- *   if `/api/tts` fails.
- * - Strictly prevents overlapping audio across messages or language switches via `sessionCounter`.
+ * Provider-Independent Multilingual TTS Coordinator with Strict Voice-Lock Guarantee.
+ *
+ * Consistency guarantees:
+ * 1. Locks `{ languageId, locale, voiceName, gender }` once at the start of `speak()`
+ *    for the entire response. Mid-playback language switches apply only to the NEXT response.
+ * 2. Synthesizes short conversational responses as ONE cohesive `/api/tts` request so all
+ *    sentences share one uninterrupted forward neural pass.
+ * 3. When multiple chunks are needed, fetches and validates ALL segments upfront with the
+ *    exact locked voice before playback begins — eliminating mid-response provider switching
+ *    or mixing neural audio with browser SpeechSynthesis within the same response.
+ * 4. If neural synthesis fails before playback starts, makes ONE whole-response fallback
+ *    decision to `browserProvider` (strictly same-language & gender-compatible).
  */
 export function createTtsCoordinator({
   onStateChange,
   neuralProvider = createNeuralTtsProvider(),
   browserProvider = createBrowserTtsProvider(),
+  createAudio = (url) => new Audio(url),
 } = {}) {
   let sessionCounter = 0;
   let activeAudio = null;
@@ -60,21 +85,33 @@ export function createTtsCoordinator({
     });
   };
 
-  const speakWithBrowserFromIndex = (
+  const speakWholeResponseWithBrowser = (
     segments,
-    startIndex,
     messageId,
     style,
-    languageId,
+    lockedVoice,
     sessionId,
+    fallbackReason,
     noticeMessage
   ) => {
     if (sessionId !== sessionCounter) return;
+
+    logTtsDiagnostics({
+      languageId: lockedVoice.languageId,
+      locale: lockedVoice.locale,
+      voiceId: `browser(${lockedVoice.gender})`,
+      gender: lockedVoice.gender,
+      provider: 'browser',
+      segmentCount: segments.length,
+      fallbackActivated: true,
+      fallbackReason,
+    });
 
     emitState({
       loadingMessageId: null,
       activeProvider: 'browser',
       activeStyle: style,
+      activeVoice: `browser:${lockedVoice.locale}`,
       ...(noticeMessage ? { ttsNotice: noticeMessage } : {}),
     });
 
@@ -87,7 +124,7 @@ export function createTtsCoordinator({
 
       const segment = segments[idx];
       browserProvider.speakSegment(segment, {
-        languageId,
+        languageId: lockedVoice.languageId,
         onStart: () => {
           if (sessionId !== sessionCounter) return;
           emitState({ speakingMessageId: messageId });
@@ -115,7 +152,7 @@ export function createTtsCoordinator({
 
     pauseTimer = setTimeout(() => {
       pauseTimer = null;
-      playBrowserStep(startIndex);
+      playBrowserStep(0);
     }, 55);
   };
 
@@ -135,6 +172,7 @@ export function createTtsCoordinator({
     stop();
     const sessionId = sessionCounter;
     const lang = normalizeLanguageId(languageId);
+    const lockedVoice = lockVoiceConfiguration(lang);
     const msgs = getBrowserTtsMessages(lang);
 
     const resolvedStyle =
@@ -155,12 +193,66 @@ export function createTtsCoordinator({
       activeStyle: resolvedStyle,
       loadingMessageId: messageId,
       activeProvider: 'neural',
-      activeVoice: resolveNeuralVoice(lang),
+      activeVoice: lockedVoice.voiceName,
     });
 
-    const playNeuralStep = async (idx) => {
+    // Synthesize ALL segments upfront for this locked response so we NEVER
+    // mix neural audio for sentence 1 with browser fallback for sentence 2.
+    let payloads;
+    try {
+      payloads = await Promise.all(
+        segments.map((seg) =>
+          neuralProvider.fetchAudioPayload
+            ? neuralProvider.fetchAudioPayload(seg, lockedVoice)
+            : neuralProvider
+                .fetchAudioBlob(seg, lockedVoice.languageId)
+                .then((blob) => ({
+                  blob,
+                  meta: {
+                    voiceId: lockedVoice.voiceName,
+                    languageId: lockedVoice.languageId,
+                    locale: lockedVoice.locale,
+                    gender: lockedVoice.gender,
+                    provider: lockedVoice.providerName,
+                  },
+                }))
+        )
+      );
+    } catch (err) {
       if (sessionId !== sessionCounter) return;
-      if (idx >= segments.length) {
+      if (err?.name === 'AbortError') return;
+
+      cleanupPlayback();
+      speakWholeResponseWithBrowser(
+        segments,
+        messageId,
+        resolvedStyle,
+        lockedVoice,
+        sessionId,
+        err?.message || 'Neural TTS fetch failed',
+        msgs.FALLBACK_NOTICE
+      );
+      return;
+    }
+
+    if (sessionId !== sessionCounter) return;
+
+    logTtsDiagnostics({
+      languageId: lockedVoice.languageId,
+      locale: lockedVoice.locale,
+      voiceId: lockedVoice.voiceName,
+      gender: lockedVoice.gender,
+      provider: 'neural',
+      segmentCount: segments.length,
+      fallbackActivated: false,
+      fallbackReason: null,
+    });
+
+    let hasStartedAudioPlayback = false;
+
+    const playPreparedNeuralStep = async (idx) => {
+      if (sessionId !== sessionCounter) return;
+      if (idx >= payloads.length) {
         cleanupPlayback();
         emitState({
           speakingMessageId: null,
@@ -170,71 +262,77 @@ export function createTtsCoordinator({
       }
 
       const segment = segments[idx];
+      const payload = payloads[idx];
 
-      if (idx + 1 < segments.length) {
-        neuralProvider.prefetch(segments[idx + 1], lang);
+      if (activeObjectUrl) {
+        URL.revokeObjectURL(activeObjectUrl);
+        activeObjectUrl = null;
       }
 
-      try {
-        const blob = await neuralProvider.fetchAudioBlob(segment, lang);
-        if (sessionId !== sessionCounter) return;
+      const objectUrl = URL.createObjectURL(payload.blob);
+      activeObjectUrl = objectUrl;
 
+      const audio = createAudio(objectUrl);
+      activeAudio = audio;
+
+      audio.onended = () => {
+        if (sessionId !== sessionCounter) return;
         if (activeObjectUrl) {
           URL.revokeObjectURL(activeObjectUrl);
           activeObjectUrl = null;
         }
+        activeAudio = null;
 
-        const objectUrl = URL.createObjectURL(blob);
-        activeObjectUrl = objectUrl;
+        if (segment.pauseAfterMs > 0 && idx + 1 < payloads.length) {
+          pauseTimer = setTimeout(() => {
+            pauseTimer = null;
+            playPreparedNeuralStep(idx + 1);
+          }, segment.pauseAfterMs);
+        } else {
+          playPreparedNeuralStep(idx + 1);
+        }
+      };
 
-        const audio = new Audio(objectUrl);
-        activeAudio = audio;
-
-        audio.onended = () => {
-          if (sessionId !== sessionCounter) return;
-          if (activeObjectUrl) {
-            URL.revokeObjectURL(activeObjectUrl);
-            activeObjectUrl = null;
-          }
-          activeAudio = null;
-
-          if (segment.pauseAfterMs > 0 && idx + 1 < segments.length) {
-            pauseTimer = setTimeout(() => {
-              pauseTimer = null;
-              playNeuralStep(idx + 1);
-            }, segment.pauseAfterMs);
-          } else {
-            playNeuralStep(idx + 1);
-          }
-        };
-
-        audio.onerror = () => {
-          if (sessionId !== sessionCounter) return;
-          cleanupPlayback();
-          speakWithBrowserFromIndex(
+      audio.onerror = () => {
+        if (sessionId !== sessionCounter) return;
+        cleanupPlayback();
+        // If playback hasn't started yet, do a clean whole-response browser fallback;
+        // if neural audio already played partially, stop cleanly instead of mixing speakers.
+        if (!hasStartedAudioPlayback) {
+          speakWholeResponseWithBrowser(
             segments,
-            idx,
             messageId,
             resolvedStyle,
-            lang,
+            lockedVoice,
             sessionId,
+            'Audio element playback error',
             msgs.FALLBACK_NOTICE
           );
-        };
+        } else {
+          emitState({
+            speakingMessageId: null,
+            loadingMessageId: null,
+            ttsNotice: msgs.PLAYBACK_FAILED,
+          });
+        }
+      };
 
-        emitState({
-          loadingMessageId: null,
-          speakingMessageId: messageId,
-          activeStyle: segment.style,
-        });
+      emitState({
+        loadingMessageId: null,
+        speakingMessageId: messageId,
+        activeStyle: resolvedStyle,
+        activeProvider: 'neural',
+        activeVoice: payload.meta?.voiceId || lockedVoice.voiceName,
+      });
 
+      try {
         await audio.play();
+        hasStartedAudioPlayback = true;
       } catch (err) {
         if (sessionId !== sessionCounter) return;
         if (err?.name === 'AbortError') return;
 
         cleanupPlayback();
-
         if (err?.name === 'NotAllowedError') {
           emitState({
             speakingMessageId: null,
@@ -244,19 +342,27 @@ export function createTtsCoordinator({
           return;
         }
 
-        speakWithBrowserFromIndex(
-          segments,
-          idx,
-          messageId,
-          resolvedStyle,
-          lang,
-          sessionId,
-          msgs.FALLBACK_NOTICE
-        );
+        if (!hasStartedAudioPlayback) {
+          speakWholeResponseWithBrowser(
+            segments,
+            messageId,
+            resolvedStyle,
+            lockedVoice,
+            sessionId,
+            err?.message || 'Audio play() rejected',
+            msgs.FALLBACK_NOTICE
+          );
+        } else {
+          emitState({
+            speakingMessageId: null,
+            loadingMessageId: null,
+            ttsNotice: msgs.PLAYBACK_FAILED,
+          });
+        }
       }
     };
 
-    playNeuralStep(0);
+    playPreparedNeuralStep(0);
   };
 
   return {

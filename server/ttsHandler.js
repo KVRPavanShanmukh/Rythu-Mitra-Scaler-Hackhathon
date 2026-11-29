@@ -1,18 +1,17 @@
 /**
  * Shared Multilingual Neural TTS Handler for Vite Dev/Preview and Vercel Serverless (`/api/tts`).
  *
- * - Supports English (`en-IN-NeerjaExpressiveNeural`, Female),
- *   Telugu (`te-IN-ShrutiNeural`, Female), Tamil (`ta-IN-PallaviNeural`, Female),
- *   Kannada (`kn-IN-GaganNeural`, Male), and Malayalam (`ml-IN-MidhunNeural`, Male)
- *   via `msedge-tts`.
- * - Whitelists voice names via `resolveNeuralVoice` so untrusted callers cannot inject arbitrary voices.
+ * - Deterministically selects each language's configured primary voice & gender via `lockVoiceConfiguration`.
+ * - Passes explicit `voiceLocale` metadata (`en-IN`, `te-IN`, `ta-IN`, `kn-IN`, `ml-IN`) to `msedge-tts`.
+ * - Tightly clamps prosody rate and pitch so voices maintain consistent gender and speaker identity.
+ * - Closes Edge WebSocket sessions cleanly in `finally` to prevent connection leaks.
  * - Requires zero secret API keys or paid accounts.
  */
 
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { normalizeLanguageId } from '../src/services/i18n/languageConfig.js';
 import { prepareSpeechText } from '../src/services/tts/speechFormatter.js';
-import { resolveNeuralVoice } from '../src/services/tts/voiceRegistry.js';
+import { lockVoiceConfiguration } from '../src/services/tts/voiceRegistry.js';
 
 const MAX_CACHE_ENTRIES = 120;
 const audioCache = new Map();
@@ -28,24 +27,26 @@ function escapeXml(text) {
 
 function clampRate(rawRate) {
   const num = Number(rawRate);
-  if (!Number.isFinite(num)) return 0.94;
-  return Math.min(1.25, Math.max(0.75, Number(num.toFixed(2))));
+  if (!Number.isFinite(num)) return 0.95;
+  return Math.min(1.08, Math.max(0.88, Number(num.toFixed(2))));
 }
 
 function sanitizePitch(rawPitch) {
   if (typeof rawPitch !== 'string') return '+0Hz';
   const match = rawPitch.trim().match(/^([+-]?\d{1,2})Hz$/i);
   if (!match) return '+0Hz';
-  const hz = Math.min(25, Math.max(-25, Number(match[1])));
+  // Subtle ±4Hz bound prevents unnatural gender distortion or squeaky pitch jumps
+  const hz = Math.min(4, Math.max(-4, Number(match[1])));
   return `${hz >= 0 ? '+' : ''}${hz}Hz`;
 }
 
 export async function synthesizeSpeechMp3(
   text,
-  { languageId = 'en', voice = '', rate = 0.94, pitch = '+0Hz' } = {}
+  { languageId = 'en', rate = 0.95, pitch = '+0Hz' } = {}
 ) {
   const lang = normalizeLanguageId(languageId);
-  const voiceName = resolveNeuralVoice(lang, voice);
+  const locked = lockVoiceConfiguration(lang);
+  const voiceName = locked.voiceName;
   const spokenText = prepareSpeechText(text, lang);
 
   if (!spokenText) {
@@ -61,6 +62,9 @@ export async function synthesizeSpeechMp3(
       audioBuffer: audioCache.get(cacheKey),
       voiceName,
       languageId: lang,
+      locale: locked.locale,
+      gender: locked.gender,
+      provider: locked.providerName,
       cached: true,
     };
   }
@@ -70,49 +74,57 @@ export async function synthesizeSpeechMp3(
     synthesisTimeoutMs: 30000,
   });
 
-  await tts.setMetadata(
-    voiceName,
-    OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3
-  );
+  try {
+    await tts.setMetadata(
+      voiceName,
+      OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3,
+      { voiceLocale: locked.locale }
+    );
 
-  const safeText = escapeXml(spokenText.slice(0, 2500));
-  const { audioStream } = tts.toStream(safeText, {
-    rate: safeRate,
-    pitch: safePitch,
-  });
-
-  const audioBuffer = await new Promise((resolve, reject) => {
-    const chunks = [];
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      resolve(Buffer.concat(chunks));
-    };
-    audioStream.on('data', (chunk) => chunks.push(chunk));
-    audioStream.on('end', finish);
-    audioStream.on('close', finish);
-    audioStream.on('error', (err) => {
-      if (settled) return;
-      settled = true;
-      reject(err);
+    const safeText = escapeXml(spokenText.slice(0, 2500));
+    const { audioStream } = tts.toStream(safeText, {
+      rate: safeRate,
+      pitch: safePitch,
     });
-  });
 
-  if (audioBuffer.length > 0) {
-    if (audioCache.size >= MAX_CACHE_ENTRIES) {
-      const oldestKey = audioCache.keys().next().value;
-      audioCache.delete(oldestKey);
+    const audioBuffer = await new Promise((resolve, reject) => {
+      const chunks = [];
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve(Buffer.concat(chunks));
+      };
+      audioStream.on('data', (chunk) => chunks.push(chunk));
+      audioStream.on('end', finish);
+      audioStream.on('close', finish);
+      audioStream.on('error', (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      });
+    });
+
+    if (audioBuffer.length > 0) {
+      if (audioCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = audioCache.keys().next().value;
+        audioCache.delete(oldestKey);
+      }
+      audioCache.set(cacheKey, audioBuffer);
     }
-    audioCache.set(cacheKey, audioBuffer);
-  }
 
-  return {
-    audioBuffer,
-    voiceName,
-    languageId: lang,
-    cached: false,
-  };
+    return {
+      audioBuffer,
+      voiceName,
+      languageId: lang,
+      locale: locked.locale,
+      gender: locked.gender,
+      provider: locked.providerName,
+      cached: false,
+    };
+  } finally {
+    tts.close();
+  }
 }
 
 function readJsonBody(req) {
@@ -171,21 +183,21 @@ export async function handleTtsRequest(req, res) {
       return;
     }
 
-    const { audioBuffer, voiceName, languageId } = await synthesizeSpeechMp3(
-      text,
-      {
+    const { audioBuffer, voiceName, languageId, locale, gender, provider } =
+      await synthesizeSpeechMp3(text, {
         languageId: body?.languageId,
-        voice: body?.voice,
         rate: body?.rate,
         pitch: body?.pitch,
-      }
-    );
+      });
 
     res.statusCode = 200;
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', audioBuffer.length);
     res.setHeader('X-Rythu-Tts-Voice', voiceName);
     res.setHeader('X-Rythu-Tts-Lang', languageId);
+    res.setHeader('X-Rythu-Tts-Locale', locale);
+    res.setHeader('X-Rythu-Tts-Gender', gender);
+    res.setHeader('X-Rythu-Tts-Provider', provider);
     res.setHeader('Cache-Control', 'no-store');
     res.end(audioBuffer);
   } catch (err) {
