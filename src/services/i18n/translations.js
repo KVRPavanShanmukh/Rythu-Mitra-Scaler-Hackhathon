@@ -197,6 +197,19 @@ export const UI_TRANSLATIONS = {
         regionLabel ? `${langName} • ${regionLabel}` : langName,
     },
 
+    customQuestion: {
+      title: 'Custom User Question',
+      triggerBtn: 'Ask a Custom Question',
+      closeBtn: 'Hide',
+      hint: 'Have another question outside these options? Speak or type it manually to continue the chat.',
+      speakBtn: 'Speak Question',
+      stopSpeakBtn: 'Stop Speaking',
+      placeholder: 'Type your custom question here...',
+      inputAria: 'Type your custom question to continue the chat',
+      sendBtn: 'Send Question',
+      customBadge: 'Custom Question',
+    },
+
     history: {
       title: 'Past Conversations',
       subtitle:
@@ -441,6 +454,19 @@ export const UI_TRANSLATIONS = {
       newChatBtn: 'కొత్త సంభాషణ',
       languageBadge: (langName, regionLabel) =>
         regionLabel ? `${langName} • ${regionLabel}` : langName,
+    },
+
+    customQuestion: {
+      title: 'స్వంత ప్రశ్న (Custom Question)',
+      triggerBtn: 'వేరే ప్రశ్న అడగండి',
+      closeBtn: 'మూసివేయండి',
+      hint: 'ఈ ఆప్షన్లు కాకుండా వేరే సందేహం ఉంటే, మాట్లాడి లేదా టైప్ చేసి ఈ సంభాషణలో అడగండి.',
+      speakBtn: 'మాట్లాడి అడగండి',
+      stopSpeakBtn: 'మాట్లాడటం ఆపండి',
+      placeholder: 'మీ స్వంత ప్రశ్నను ఇక్కడ టైప్ చేయండి...',
+      inputAria: 'సంభాషణ కొనసాగించడానికి మీ స్వంత ప్రశ్నను టైప్ చేయండి',
+      sendBtn: 'ప్రశ్న పంపండి',
+      customBadge: 'మీ స్వంత ప్రశ్న',
     },
 
     history: {
@@ -690,6 +716,19 @@ export const UI_TRANSLATIONS = {
         regionLabel ? `${langName} • ${regionLabel}` : langName,
     },
 
+    customQuestion: {
+      title: 'தனிப்பயன் கேள்வி (Custom Question)',
+      triggerBtn: 'வேறொரு கேள்வி கேட்கவும்',
+      closeBtn: 'மூடு',
+      hint: 'இந்த விருப்பங்களுக்கு அப்பால் வேறு கேள்வி இருந்தால், பேசி அல்லது தட்டச்சு செய்து உரையாடலைத் தொடரவும்.',
+      speakBtn: 'பேசி கேட்கவும்',
+      stopSpeakBtn: 'பேசுவதை நிறுத்து',
+      placeholder: 'உங்கள் தனிப்பயன் கேள்வியை இங்கே தட்டச்சு செய்யவும்...',
+      inputAria: 'தனிப்பயன் கேள்வியை தட்டச்சு செய்யவும்',
+      sendBtn: 'கேள்வியை அனுப்பு',
+      customBadge: 'தனிப்பயன் கேள்வி',
+    },
+
     history: {
       title: 'முந்தைய உரையாடல்கள்',
       subtitle:
@@ -937,6 +976,19 @@ export const UI_TRANSLATIONS = {
         regionLabel ? `${langName} • ${regionLabel}` : langName,
     },
 
+    customQuestion: {
+      title: 'ಸ್ವಂತ ಪ್ರಶ್ನೆ (Custom Question)',
+      triggerBtn: 'ಬೇರೆ ಪ್ರಶ್ನೆ ಕೇಳಿ',
+      closeBtn: 'ಮುಚ್ಚಿ',
+      hint: 'ಈ ಆಯ್ಕೆಗಳ ಹೊರತಾಗಿ ಬೇರೆ ಪ್ರಶ್ನೆ ಇದ್ದರೆ, ಮಾತನಾಡಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ ಸಂಭಾಷಣೆ ಮುಂದುವರಿಸಿ.',
+      speakBtn: 'ಮಾತನಾಡಿ ಕೇಳಿ',
+      stopSpeakBtn: 'ಮಾತು ನಿಲ್ಲಿಸಿ',
+      placeholder: 'ನಿಮ್ಮ ಸ್ವಂತ ಪ್ರಶ್ನೆಯನ್ನು ಇಲ್ಲಿ ಟೈಪ್ ಮಾಡಿ...',
+      inputAria: 'ನಿಮ್ಮ ಸ್ವಂತ ಪ್ರಶ್ನೆಯನ್ನು ಟೈಪ್ ಮಾಡಿ',
+      sendBtn: 'ಪ್ರಶ್ನೆ ಕಳಿಸಿ',
+      customBadge: 'ಸ್ವಂತ ಪ್ರಶ್ನೆ',
+    },
+
     history: {
       title: 'ಹಿಂದಿನ ಸಂಭಾಷಣೆಗಳು',
       subtitle:
@@ -1182,6 +1234,19 @@ export const UI_TRANSLATIONS = {
       newChatBtn: 'പുതിയ സംഭാഷണം',
       languageBadge: (langName, regionLabel) =>
         regionLabel ? `${langName} • ${regionLabel}` : langName,
+    },
+
+    customQuestion: {
+      title: 'സ്വന്തം ചോദ്യം (Custom Question)',
+      triggerBtn: 'മറ്റൊരു ചോദ്യം ചോദിക്കുക',
+      closeBtn: 'അടയ്ക്കുക',
+      hint: 'നൽകിയ ഓപ്ഷനുകൾക്ക് പുറമെ മറ്റൊരു സംശയം ഉണ്ടെങ്കിൽ, സംസാരിച്ചോ ടൈപ്പ് ചെയ്തോ സംഭാഷണം തുടരുക.',
+      speakBtn: 'സംസാരിച്ച് ചോദിക്കുക',
+      stopSpeakBtn: 'നിർത്തുക',
+      placeholder: 'നിങ്ങളുടെ ചോദ്യം ഇവിടെ ടൈപ്പ് ചെയ്യുക...',
+      inputAria: 'നിങ്ങളുടെ സ്വന്തം ചോദ്യം ടൈപ്പ് ചെയ്യുക',
+      sendBtn: 'ചോദ്യം അയയ്ക്കുക',
+      customBadge: 'സ്വന്തം ചോദ്യം',
     },
 
     history: {

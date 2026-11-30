@@ -15,6 +15,11 @@ import {
   normalizeRegionalExpressions,
 } from './i18n/regionalVocabulary.js';
 import { classifyAgriculturalIntent, INTENTS } from './intentClassifier.js';
+import {
+  buildCustomQuestionTurn,
+  getCustomQuestionLabels,
+  hasCustomQuestionIntent,
+} from './customQuestionHandler.js';
 import { SPEECH_STYLES } from './tts/speechStyle.js';
 
 export { INTENTS, classifyAgriculturalIntent, SPEECH_STYLES };
@@ -813,12 +818,78 @@ function buildCropDiseaseTurn(
   };
 }
 
+function getPriorIncompleteFlowLabel(conversationHistory, pack) {
+  const lastGuided = [...conversationHistory]
+    .reverse()
+    .find(
+      (t) =>
+        !t.isCustomQuestion &&
+        (t.intent === INTENTS.CROP_LOSS_COMPENSATION ||
+          t.intent === INTENTS.GOVERNMENT_SCHEMES ||
+          t.intent === INTENTS.CROP_DISEASE)
+    );
+  if (!lastGuided) return { intent: null, label: '' };
+  if (lastGuided.intent === INTENTS.CROP_LOSS_COMPENSATION) {
+    return { intent: lastGuided.intent, label: pack.labels.lossTopic };
+  }
+  if (lastGuided.intent === INTENTS.GOVERNMENT_SCHEMES) {
+    return { intent: lastGuided.intent, label: pack.labels.schemesTopic };
+  }
+  return { intent: lastGuided.intent, label: pack.labels.diseaseTopic };
+}
+
+function isPendingSlotOrChipReply(cleaned, conversationHistory, pack, languageId, regionId) {
+  const lastTurn = conversationHistory[conversationHistory.length - 1];
+  if (!lastTurn) return false;
+
+  if (
+    Array.isArray(lastTurn.options) &&
+    lastTurn.options.some((opt) => cleaned === opt || (opt.length >= 2 && cleaned.includes(opt)))
+  ) {
+    return true;
+  }
+
+  const lastAnswer = lastTurn.answer || '';
+  if (
+    lastAnswer.includes(pack.customLocationPromptCue) ||
+    lastAnswer.includes(pack.customCropPromptCue)
+  ) {
+    return true;
+  }
+
+  if (
+    ACRES_REGEX.test(cleaned) ||
+    EXACT_LOCATION_REGEX.test(cleaned) ||
+    VAGUE_AREA_REGEX.test(cleaned) ||
+    TIMING_REGEX.test(cleaned)
+  ) {
+    return true;
+  }
+
+  const knownLocations = getAllKnownLocationChips(languageId, regionId);
+  if (knownLocations.some((loc) => cleaned.includes(loc))) {
+    return true;
+  }
+
+  if (
+    pack.damageExtentOptions.some((d) => cleaned === d.label || d.regex.test(cleaned)) ||
+    pack.yesNoUnknownOptions.includes(cleaned) ||
+    pack.schemeTypes.some((s) => cleaned.includes(s)) ||
+    pack.leafSpreadOptions.includes(cleaned) ||
+    pack.fieldConditionOptions.includes(cleaned)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Generates interactive multi-turn agricultural advice, suggested answer chips,
  * concise spoken output (`voiceText`), official links, and structured summary.
  *
  * Accepts either legacy `(msg, history, slangId)` or options object
- * `(msg, history, { languageId, regionId })`.
+ * `(msg, history, { languageId, regionId, isCustomQuestion })`.
  */
 export function getAgriculturalAdviceWithMeta(
   farmerMessage,
@@ -827,10 +898,12 @@ export function getAgriculturalAdviceWithMeta(
 ) {
   let languageId = 'te';
   let regionId = 'coastal';
+  let isExplicitCustomQuestion = false;
 
   if (regionOrOptions && typeof regionOrOptions === 'object') {
     languageId = normalizeLanguageId(regionOrOptions.languageId || 'en');
     regionId = getRegionMeta(languageId, regionOrOptions.regionId).regionId;
+    isExplicitCustomQuestion = Boolean(regionOrOptions.isCustomQuestion);
   } else {
     // Legacy signature support: if caller passes a Telugu slangId string directly, default language to 'te'
     const rawStr = typeof regionOrOptions === 'string' ? regionOrOptions : 'coastal';
@@ -846,6 +919,7 @@ export function getAgriculturalAdviceWithMeta(
   }
 
   const pack = getAssistantLocalePack(languageId);
+  const customPack = getCustomQuestionLabels(languageId);
   const p = pack.phrases;
   const cleaned = (farmerMessage || '').trim();
   const normalized = normalizeRegionalExpressions(cleaned, languageId, regionId);
@@ -871,6 +945,88 @@ export function getAgriculturalAdviceWithMeta(
       isConversationComplete: false,
       shouldSaveToNotes: false,
     };
+  }
+
+  // Handle "Continue previous topic: ..." chip clicked after a custom question
+  const priorFlow = getPriorIncompleteFlowLabel(conversationHistory, pack);
+  if (cleaned.startsWith(customPack.resumePrevPrefix) && priorFlow.intent) {
+    const guidedHistory = conversationHistory.filter((t) => !t.isCustomQuestion);
+    const resumeMsg = guidedHistory[guidedHistory.length - 1]?.question || '';
+    if (priorFlow.intent === INTENTS.CROP_LOSS_COMPENSATION) {
+      const resumed = buildCompensationTurn('', guidedHistory, languageId, regionId, false);
+      return {
+        languageId,
+        regionId,
+        originalTranscript: cleaned,
+        intent: priorFlow.intent,
+        secondaryIntents: [],
+        ...resumed,
+      };
+    }
+    if (priorFlow.intent === INTENTS.GOVERNMENT_SCHEMES) {
+      const resumed = buildGovernmentSchemesTurn('', guidedHistory, languageId, regionId);
+      return {
+        languageId,
+        regionId,
+        originalTranscript: cleaned,
+        intent: priorFlow.intent,
+        secondaryIntents: [],
+        ...resumed,
+      };
+    }
+    if (priorFlow.intent === INTENTS.CROP_DISEASE) {
+      const resumed = buildCropDiseaseTurn(resumeMsg, guidedHistory.slice(0, -1), languageId, regionId);
+      return {
+        languageId,
+        regionId,
+        originalTranscript: cleaned,
+        intent: priorFlow.intent,
+        secondaryIntents: [],
+        ...resumed,
+      };
+    }
+  }
+
+  // Handle explicit or detected Custom User Question cleanly without losing chat progress
+  const activeLinksGroup =
+    primaryIntent === INTENTS.CROP_LOSS_COMPENSATION ||
+    primaryIntent === INTENTS.GOVERNMENT_SCHEMES
+      ? 'compensation'
+      : 'agri';
+  const completionLinks =
+    (OFFICIAL_LINKS_BY_LANGUAGE[languageId] || OFFICIAL_LINKS_BY_LANGUAGE.en)[
+      activeLinksGroup
+    ];
+  const earlyCompletionCheck = handleCompletionOption(
+    cleaned,
+    completionLinks,
+    languageId,
+    regionId
+  );
+
+  const shouldTreatAsCustomQuestion =
+    !earlyCompletionCheck &&
+    (isExplicitCustomQuestion ||
+      (conversationHistory.length > 0 &&
+        !isPendingSlotOrChipReply(cleaned, conversationHistory, pack, languageId, regionId) &&
+        hasCustomQuestionIntent(cleaned)) ||
+      (conversationHistory.length === 0 &&
+        primaryIntent === INTENTS.GENERAL_AGRICULTURE &&
+        hasCustomQuestionIntent(cleaned)));
+
+  if (shouldTreatAsCustomQuestion) {
+    return buildCustomQuestionTurn({
+      farmerMessage: cleaned,
+      conversationHistory,
+      languageId,
+      regionId,
+      intent: primaryIntent,
+      secondaryIntents,
+      priorFlowLabel:
+        conversationHistory.length > 0 && !conversationHistory[conversationHistory.length - 1]?.isConversationComplete
+          ? priorFlow.label
+          : '',
+    });
   }
 
   if (primaryIntent === INTENTS.CROP_LOSS_COMPENSATION) {

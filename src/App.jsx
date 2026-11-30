@@ -484,9 +484,10 @@ export function App() {
   );
 
   const handleFarmerMessage = useCallback(
-    (farmerText) => {
+    (farmerText, messageMeta = {}) => {
       const cleaned = (farmerText || '').trim();
       if (!cleaned || isProcessingRef.current) return;
+      const isExplicitCustom = messageMeta?.isCustomQuestion === true;
 
       const now = Date.now();
       if (
@@ -526,6 +527,7 @@ export function App() {
         const result = getAgriculturalAdviceWithMeta(cleaned, priorTurns, {
           languageId: convLang,
           regionId: activeRegion,
+          isCustomQuestion: isExplicitCustom,
         });
 
         const newTurn = {
@@ -535,6 +537,7 @@ export function App() {
           intent: result.intent,
           secondaryIntents: result.secondaryIntents,
           speakingStyle: result.speakingStyle,
+          isCustomQuestion: Boolean(result.isCustomQuestion || isExplicitCustom),
           question: cleaned,
           answer: result.text,
           voiceText: result.voiceText,
@@ -636,13 +639,18 @@ export function App() {
     resetTranscript();
   }, [clearMicError, resetTranscript, stopSpeaking]);
 
-  const handleConfirmSendDraft = useCallback(() => {
-    const trimmed = draftText.trim();
-    if (!trimmed || isProcessingRef.current) return;
-    stopListening();
-    resetTranscript();
-    handleFarmerMessage(trimmed);
-  }, [draftText, handleFarmerMessage, resetTranscript, stopListening]);
+  const handleConfirmSendDraft = useCallback(
+    (draftMeta = {}) => {
+      const trimmed = draftText.trim();
+      if (!trimmed || isProcessingRef.current) return;
+      stopListening();
+      resetTranscript();
+      handleFarmerMessage(trimmed, {
+        isCustomQuestion: draftMeta?.isCustomQuestion === true,
+      });
+    },
+    [draftText, handleFarmerMessage, resetTranscript, stopListening]
+  );
 
   const handleSelectOption = useCallback(
     (optionText) => {

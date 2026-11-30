@@ -477,6 +477,14 @@ export function classifyAgriculturalIntent(
 
   const continuationHits = collectMatches(text, COMPENSATION_CONTINUATION_SIGNALS);
 
+  if (generalHits.length > 0 && continuationHits.length === 0) {
+    return {
+      primaryIntent: INTENTS.GENERAL_AGRICULTURE,
+      secondaryIntents: [],
+      matchedSignals: generalHits,
+    };
+  }
+
   if (
     hasOngoingCompensation &&
     (continuationHits.length > 0 || text.length <= 60)

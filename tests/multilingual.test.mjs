@@ -1069,3 +1069,67 @@ test('Production Server: serves SPA, assets, /healthz, /api/tts validation, and 
     rmSync(tmpDist, { recursive: true, force: true });
   }
 });
+
+test('Custom User Question: supports manual custom questions across languages during ongoing chats, preserves safety rules & resume flow', () => {
+  // 1. All 5 languages have localized Custom User Question UI strings
+  for (const langId of ['en', 'te', 'ta', 'kn', 'ml']) {
+    const t = getTranslations(langId);
+    assert.ok(t.customQuestion?.title);
+    assert.ok(t.customQuestion?.triggerBtn);
+    assert.ok(t.customQuestion?.speakBtn);
+    assert.ok(t.customQuestion?.sendBtn);
+    assert.ok(t.customQuestion?.customBadge);
+  }
+
+  // 2. Mid-conversation custom question during Crop Loss flow does NOT blindly repeat location question
+  const history = [];
+  const t1Msg = 'My paddy crop was damaged by heavy rain';
+  const r1 = getAgriculturalAdviceWithMeta(t1Msg, history, { languageId: 'en' });
+  assert.equal(r1.intent, INTENTS.CROP_LOSS_COMPENSATION);
+  history.push({ question: t1Msg, answer: r1.text, intent: r1.intent, options: r1.options });
+
+  const customQ1 = 'What documents should I keep ready for verification?';
+  const c1 = getAgriculturalAdviceWithMeta(customQ1, history, {
+    languageId: 'en',
+    isCustomQuestion: true,
+  });
+  assert.equal(c1.isCustomQuestion, true);
+  assert.match(c1.text, /Aadhaar|1800-180-1551/i);
+  assert.equal(c1.collectedSummary.crop, 'Paddy');
+  assert.ok(c1.options.some((opt) => opt.startsWith('Continue previous topic:')));
+  history.push({
+    question: customQ1,
+    answer: c1.text,
+    intent: c1.intent,
+    options: c1.options,
+    isCustomQuestion: true,
+    collectedSummary: c1.collectedSummary,
+  });
+
+  // 3. Farmer can click "Continue previous topic" chip to resume exact guided flow
+  const resumeOpt = c1.options.find((opt) => opt.startsWith('Continue previous topic:'));
+  const resumed = getAgriculturalAdviceWithMeta(resumeOpt, history, { languageId: 'en' });
+  assert.equal(resumed.intent, INTENTS.CROP_LOSS_COMPENSATION);
+  assert.ok(resumed.options.length > 0);
+
+  // 4. Short natural custom question spoken/typed without flag still answers (does not get trapped by length<=60)
+  const shortCustom = getAgriculturalAdviceWithMeta(
+    'Which fertilizer is best?',
+    history,
+    { languageId: 'en' }
+  );
+  assert.equal(shortCustom.isCustomQuestion, true);
+  assert.match(shortCustom.text, /Agriculture Officer|soil test/i);
+  assert.equal(/urea\s*\d+\s*kg|dap\s*\d+/i.test(shortCustom.text), false);
+
+  // 5. Telugu spray/chemical custom question respects strict chemical safety guardrails
+  const teSpray = getAgriculturalAdviceWithMeta(
+    'నా మిర్చి పంటకు వేప నూనె లేదా పురుగు మందు పిచికారీ చేయవచ్చా?',
+    [],
+    { languageId: 'te', regionId: 'coastal', isCustomQuestion: true }
+  );
+  assert.equal(teSpray.isCustomQuestion, true);
+  assert.match(teSpray.text, /వ్యవసాయ అధికారి/);
+  assert.equal(/imidacloprid|chlorpyrifos|ml\/l/i.test(teSpray.text), false);
+  assert.equal(/https?:\/\//.test(teSpray.voiceText), false);
+});
