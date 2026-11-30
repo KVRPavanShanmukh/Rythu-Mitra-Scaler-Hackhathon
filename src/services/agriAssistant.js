@@ -20,6 +20,11 @@ import {
   getCustomQuestionLabels,
   hasCustomQuestionIntent,
 } from './customQuestionHandler.js';
+import {
+  buildDiversificationAndRiskTurn,
+  isDiversificationSpecificQuery,
+} from './cropDiversificationEngine.js';
+import { resolveAdministrativeLocation } from './locationContext.js';
 import { SPEECH_STYLES } from './tts/speechStyle.js';
 
 export { INTENTS, classifyAgriculturalIntent, SPEECH_STYLES };
@@ -83,13 +88,20 @@ function getAllKnownLocationChips(languageId, regionId) {
 export function extractCompensationState(
   turns,
   regionId,
-  languageId = 'te'
+  languageId = 'te',
+  explicitLocation = null
 ) {
   const pack = getAssistantLocalePack(languageId);
   const knownLocationChips = getAllKnownLocationChips(languageId, regionId);
+  const resolvedAdmin = resolveAdministrativeLocation(turns, languageId, explicitLocation);
 
   const state = {
-    location: null,
+    location:
+      resolvedAdmin.resolved && !resolvedAdmin.isAnantapurAmbiguous
+        ? resolvedAdmin.displayLabel
+        : null,
+    ...(resolvedAdmin.district ? { district: resolvedAdmin.district } : {}),
+    ...(resolvedAdmin.mandal ? { mandal: resolvedAdmin.mandal } : {}),
     vagueLocation: null,
     needsCustomLocation: false,
     crop: null,
@@ -104,6 +116,9 @@ export function extractCompensationState(
   for (let i = 0; i < turns.length; i += 1) {
     const turn = turns[i];
     const raw = (turn.question || '').trim();
+    if (!state.acres && turn.collectedSummary?.acres) {
+      state.acres = turn.collectedSummary.acres;
+    }
     if (!raw) continue;
     const prevAssistantAnswer = i > 0 ? turns[i - 1]?.answer || '' : '';
     const normalized = normalizeRegionalExpressions(raw, languageId, regionId);
@@ -111,9 +126,16 @@ export function extractCompensationState(
     // 1. Location
     const matchedChip = knownLocationChips.find((c) => raw.includes(c));
     const exactMatch = raw.match(EXACT_LOCATION_REGEX);
+    const adminLoc = resolveAdministrativeLocation([turn], languageId);
 
     if (matchedChip) {
       state.location = matchedChip;
+      state.needsCustomLocation = false;
+      state.vagueLocation = null;
+    } else if (adminLoc.district === 'Sri Sathya Sai' && adminLoc.mandal) {
+      state.location = adminLoc.displayLabel;
+      state.district = adminLoc.district;
+      state.mandal = adminLoc.mandal;
       state.needsCustomLocation = false;
       state.vagueLocation = null;
     } else if (raw === pack.labels.otherAreaChip) {
@@ -337,19 +359,22 @@ function buildCompensationTurn(
   conversationHistory,
   languageId,
   regionId,
-  hasDiseaseSecondary
+  hasDiseaseSecondary,
+  locationContext = null
 ) {
   const pack = getAssistantLocalePack(languageId);
   const p = pack.phrases;
   const formatScreen = (txt) =>
     formatTextInRegionalSlang(txt, languageId, regionId);
 
-  const turns = [...conversationHistory, { question: farmerMessage }];
-  const state = extractCompensationState(turns, regionId, languageId);
+  const turns = [...conversationHistory, { question: farmerMessage, locationContext }];
+  const state = extractCompensationState(turns, regionId, languageId, locationContext);
 
   const collectedSummary = {
     crop: state.crop?.label || '',
     location: state.location || '',
+    ...(state.district ? { district: state.district } : {}),
+    ...(state.mandal ? { mandal: state.mandal } : {}),
     acres: state.acres || '',
     damageExtent: state.damageExtent || '',
     damageDate: state.damageDate || '',
@@ -818,17 +843,31 @@ function buildCropDiseaseTurn(
   };
 }
 
-function getPriorIncompleteFlowLabel(conversationHistory, pack) {
+function getPriorIncompleteFlowLabel(conversationHistory, pack, languageId = 'en') {
   const lastGuided = [...conversationHistory]
     .reverse()
     .find(
       (t) =>
         !t.isCustomQuestion &&
-        (t.intent === INTENTS.CROP_LOSS_COMPENSATION ||
+        (t.intent === INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING ||
+          t.intent === INTENTS.CROP_LOSS_COMPENSATION ||
           t.intent === INTENTS.GOVERNMENT_SCHEMES ||
           t.intent === INTENTS.CROP_DISEASE)
     );
   if (!lastGuided) return { intent: null, label: '' };
+  if (lastGuided.intent === INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING) {
+    const labelsByLang = {
+      en: 'Next-Crop & Risk Plan',
+      te: 'ప్రత్యామ్నాయ పంట ప్రణాళిక',
+      ta: 'மாற்றுப் பயிர் திட்டமிடல்',
+      kn: 'ಪರ್ಯಾಯ ಬೆಳೆ ಯೋಜನೆ',
+      ml: 'ബദൽ വിള ആസൂത്രണം',
+    };
+    return {
+      intent: lastGuided.intent,
+      label: labelsByLang[languageId] || labelsByLang.en,
+    };
+  }
   if (lastGuided.intent === INTENTS.CROP_LOSS_COMPENSATION) {
     return { intent: lastGuided.intent, label: pack.labels.lossTopic };
   }
@@ -899,11 +938,13 @@ export function getAgriculturalAdviceWithMeta(
   let languageId = 'te';
   let regionId = 'coastal';
   let isExplicitCustomQuestion = false;
+  let locationContext = null;
 
   if (regionOrOptions && typeof regionOrOptions === 'object') {
     languageId = normalizeLanguageId(regionOrOptions.languageId || 'en');
     regionId = getRegionMeta(languageId, regionOrOptions.regionId).regionId;
     isExplicitCustomQuestion = Boolean(regionOrOptions.isCustomQuestion);
+    locationContext = regionOrOptions.locationContext || regionOrOptions.location || null;
   } else {
     // Legacy signature support: if caller passes a Telugu slangId string directly, default language to 'te'
     const rawStr = typeof regionOrOptions === 'string' ? regionOrOptions : 'coastal';
@@ -948,12 +989,36 @@ export function getAgriculturalAdviceWithMeta(
   }
 
   // Handle "Continue previous topic: ..." chip clicked after a custom question
-  const priorFlow = getPriorIncompleteFlowLabel(conversationHistory, pack);
+  const priorFlow = getPriorIncompleteFlowLabel(conversationHistory, pack, languageId);
   if (cleaned.startsWith(customPack.resumePrevPrefix) && priorFlow.intent) {
     const guidedHistory = conversationHistory.filter((t) => !t.isCustomQuestion);
     const resumeMsg = guidedHistory[guidedHistory.length - 1]?.question || '';
+    if (priorFlow.intent === INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING) {
+      const resumed = buildDiversificationAndRiskTurn({
+        farmerMessage: '',
+        conversationHistory: guidedHistory,
+        languageId,
+        regionId,
+        locationContext,
+      });
+      return {
+        languageId,
+        regionId,
+        originalTranscript: cleaned,
+        intent: priorFlow.intent,
+        secondaryIntents: [],
+        ...resumed,
+      };
+    }
     if (priorFlow.intent === INTENTS.CROP_LOSS_COMPENSATION) {
-      const resumed = buildCompensationTurn('', guidedHistory, languageId, regionId, false);
+      const resumed = buildCompensationTurn(
+        '',
+        guidedHistory,
+        languageId,
+        regionId,
+        false,
+        locationContext
+      );
       return {
         languageId,
         regionId,
@@ -1004,10 +1069,15 @@ export function getAgriculturalAdviceWithMeta(
     regionId
   );
 
+  const lastGuidedTurn = [...conversationHistory].reverse().find((t) => !t.isCustomQuestion);
+  const diversificationCompleted = Boolean(lastGuidedTurn?.collectedSummary?.cropsEvaluated);
+
   const shouldTreatAsCustomQuestion =
     !earlyCompletionCheck &&
     (isExplicitCustomQuestion ||
       (conversationHistory.length > 0 &&
+        (primaryIntent !== INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING ||
+          (diversificationCompleted && !isDiversificationSpecificQuery(cleaned))) &&
         !isPendingSlotOrChipReply(cleaned, conversationHistory, pack, languageId, regionId) &&
         hasCustomQuestionIntent(cleaned)) ||
       (conversationHistory.length === 0 &&
@@ -1029,13 +1099,33 @@ export function getAgriculturalAdviceWithMeta(
     });
   }
 
+  if (primaryIntent === INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING) {
+    const result = buildDiversificationAndRiskTurn({
+      farmerMessage: cleaned,
+      conversationHistory,
+      languageId,
+      regionId,
+      secondaryIntents,
+      locationContext,
+    });
+    return {
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
+      intent: primaryIntent,
+      secondaryIntents,
+      ...result,
+    };
+  }
+
   if (primaryIntent === INTENTS.CROP_LOSS_COMPENSATION) {
     const result = buildCompensationTurn(
       cleaned,
       conversationHistory,
       languageId,
       regionId,
-      secondaryIntents.includes(INTENTS.CROP_DISEASE)
+      secondaryIntents.includes(INTENTS.CROP_DISEASE),
+      locationContext
     );
     return {
       languageId,

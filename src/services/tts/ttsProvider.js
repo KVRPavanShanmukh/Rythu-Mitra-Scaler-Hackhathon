@@ -20,6 +20,8 @@ function logTtsDiagnostics(details) {
     voiceId: details.voiceId,
     gender: details.gender,
     provider: details.provider,
+    model: details.model || null,
+    latencyMs: details.latencyMs ?? null,
     segmentCount: details.segmentCount,
     fallbackActivated: details.fallbackActivated,
     fallbackReason: details.fallbackReason || null,
@@ -27,18 +29,16 @@ function logTtsDiagnostics(details) {
 }
 
 /**
- * Provider-Independent Multilingual TTS Coordinator with Strict Voice-Lock Guarantee.
+ * Provider-Independent Multilingual TTS Coordinator with Strict Voice & Provider Lock.
  *
  * Consistency guarantees:
- * 1. Locks `{ languageId, locale, voiceName, gender }` once at the start of `speak()`
- *    for the entire response. Mid-playback language switches apply only to the NEXT response.
- * 2. Synthesizes short conversational responses as ONE cohesive `/api/tts` request so all
- *    sentences share one uninterrupted forward neural pass.
- * 3. When multiple chunks are needed, fetches and validates ALL segments upfront with the
- *    exact locked voice before playback begins — eliminating mid-response provider switching
- *    or mixing neural audio with browser SpeechSynthesis within the same response.
- * 4. If neural synthesis fails before playback starts, makes ONE whole-response fallback
- *    decision to `browserProvider` (strictly same-language & gender-compatible).
+ * 1. Locks `{ languageId, locale, voiceName, gender }` once at the start of `speak()`.
+ * 2. Synthesizes cohesive responses as ONE `/api/tts` request whenever <= 480 chars.
+ * 3. When multi-segment chunking is required, fetches ALL segments upfront and asserts that
+ *    EVERY chunk returns identical `provider`, `voiceId`, and `languageId` — eliminating
+ *    mid-response provider or voice mixing.
+ * 4. If neural synthesis fails before playback begins, executes ONE clean whole-response
+ *    fallback to same-language `browserProvider` (clearly labeled `'browser'`, never neural).
  */
 export function createTtsCoordinator({
   onStateChange,
@@ -102,6 +102,7 @@ export function createTtsCoordinator({
       voiceId: `browser(${lockedVoice.gender})`,
       gender: lockedVoice.gender,
       provider: 'browser',
+      model: 'WebSpeechSynthesis',
       segmentCount: segments.length,
       fallbackActivated: true,
       fallbackReason,
@@ -196,8 +197,6 @@ export function createTtsCoordinator({
       activeVoice: lockedVoice.voiceName,
     });
 
-    // Synthesize ALL segments upfront for this locked response so we NEVER
-    // mix neural audio for sentence 1 with browser fallback for sentence 2.
     let payloads;
     try {
       payloads = await Promise.all(
@@ -218,6 +217,20 @@ export function createTtsCoordinator({
                 }))
         )
       );
+
+      // Verify zero provider or voice drift across chunks of this single response
+      const anchor = payloads[0]?.meta || {};
+      for (let i = 1; i < payloads.length; i += 1) {
+        const chunkMeta = payloads[i]?.meta || {};
+        if (
+          (anchor.provider && chunkMeta.provider && chunkMeta.provider !== anchor.provider) ||
+          (anchor.voiceId && chunkMeta.voiceId && chunkMeta.voiceId !== anchor.voiceId)
+        ) {
+          throw new Error(
+            `Chunk provider/voice mismatch (${anchor.provider}:${anchor.voiceId} vs ${chunkMeta.provider}:${chunkMeta.voiceId})`
+          );
+        }
+      }
     } catch (err) {
       if (sessionId !== sessionCounter) return;
       if (err?.name === 'AbortError') return;
@@ -237,14 +250,21 @@ export function createTtsCoordinator({
 
     if (sessionId !== sessionCounter) return;
 
+    const actualMeta = payloads[0]?.meta || {};
+    const actualVoiceId = actualMeta.voiceId || lockedVoice.voiceName;
+    const actualProvider = actualMeta.provider || lockedVoice.providerName || 'neural';
+    const actualModel = actualMeta.model || lockedVoice.model || null;
+
     logTtsDiagnostics({
       languageId: lockedVoice.languageId,
-      locale: lockedVoice.locale,
-      voiceId: lockedVoice.voiceName,
-      gender: lockedVoice.gender,
-      provider: 'neural',
+      locale: actualMeta.locale || lockedVoice.locale,
+      voiceId: actualVoiceId,
+      gender: actualMeta.gender || lockedVoice.gender,
+      provider: actualProvider,
+      model: actualModel,
+      latencyMs: actualMeta.latencyMs ?? null,
       segmentCount: segments.length,
-      fallbackActivated: false,
+      fallbackActivated: Boolean(actualMeta.fallbackActivated),
       fallbackReason: null,
     });
 
@@ -296,8 +316,6 @@ export function createTtsCoordinator({
       audio.onerror = () => {
         if (sessionId !== sessionCounter) return;
         cleanupPlayback();
-        // If playback hasn't started yet, do a clean whole-response browser fallback;
-        // if neural audio already played partially, stop cleanly instead of mixing speakers.
         if (!hasStartedAudioPlayback) {
           speakWholeResponseWithBrowser(
             segments,
@@ -321,8 +339,8 @@ export function createTtsCoordinator({
         loadingMessageId: null,
         speakingMessageId: messageId,
         activeStyle: resolvedStyle,
-        activeProvider: 'neural',
-        activeVoice: payload.meta?.voiceId || lockedVoice.voiceName,
+        activeProvider: actualProvider,
+        activeVoice: actualVoiceId,
       });
 
       try {

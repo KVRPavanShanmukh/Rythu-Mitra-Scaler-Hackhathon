@@ -690,8 +690,10 @@ test('Phase 5 Voice Lock Consistency: multi-sentence coordinator keeps one voice
   const { SPEECH_STYLES } = await import('../src/services/tts/speechStyle.js');
   const { VOICE_TEST_SAMPLES } = await import('../src/services/tts/voiceTestSamples.js');
 
-  assert.equal(Object.values(SPEECH_STYLES).length, 7);
+  assert.equal(Object.values(SPEECH_STYLES).length, 9);
+  assert.ok(SPEECH_STYLES.GREETING);
   assert.ok(SPEECH_STYLES.INFORMATIVE);
+  assert.ok(SPEECH_STYLES.URGENT);
 
   const originalCreateObjUrl = URL.createObjectURL;
   const originalRevokeObjUrl = URL.revokeObjectURL;
@@ -1132,4 +1134,1065 @@ test('Custom User Question: supports manual custom questions across languages du
   assert.match(teSpray.text, /వ్యవసాయ అధికారి/);
   assert.equal(/imidacloprid|chlorpyrifos|ml\/l/i.test(teSpray.text), false);
   assert.equal(/https?:\/\//.test(teSpray.voiceText), false);
+});
+
+test('Multi-Provider TTS Architecture: provider selection, Sarvam/Google constraints, credentials, timeouts, 429s, fallback & metadata', async () => {
+  const {
+    clearTtsAudioCache,
+    getProvidersSummary,
+    selectCandidateProviders,
+    synthesizeWithProviderManager,
+  } = await import('../server/tts/providerManager.js');
+  const {
+    resolveSarvamLanguageSpec,
+    synthesizeWithSarvam,
+  } = await import('../server/tts/providers/sarvamProvider.js');
+  const {
+    clearGoogleTokenCache,
+    resolveGoogleLanguageSpec,
+    synthesizeWithGoogleChirp3,
+  } = await import('../server/tts/providers/googleTtsProvider.js');
+  const { createTtsCoordinator } = await import('../src/services/tts/ttsProvider.js');
+
+  clearTtsAudioCache();
+  clearGoogleTokenCache();
+
+  // 1. Default provider is 'existing' with zero credentials and preserves all 5 configured voices
+  const noKeySummary = getProvidersSummary({});
+  assert.equal(noKeySummary.defaultProvider, 'existing');
+  const existingInfo = noKeySummary.providers.find((p) => p.id === 'existing');
+  const sarvamInfo = noKeySummary.providers.find((p) => p.id === 'sarvam');
+  const googleInfo = noKeySummary.providers.find((p) => p.id === 'google');
+  assert.equal(existingInfo.configured, true);
+  assert.equal(sarvamInfo.configured, false);
+  assert.equal(googleInfo.configured, false);
+  assert.equal(JSON.stringify(noKeySummary).includes('secret'), false);
+
+  // 2. Language compatibility: Sarvam bulbul:v4-flash supports all 5 locales including ml-IN when v4 is chosen
+  for (const lang of ['en', 'te', 'ta', 'kn']) {
+    assert.equal(resolveSarvamLanguageSpec(lang, {}).model, 'bulbul:v4-flash');
+  }
+  const mlDefaultSarvam = resolveSarvamLanguageSpec('ml', {});
+  assert.equal(mlDefaultSarvam.model, 'bulbul:v3');
+  assert.equal(mlDefaultSarvam.gender, 'Male');
+
+  const mlV4Explicit = resolveSarvamLanguageSpec('ml', { SARVAM_MODEL: 'bulbul:v4-flash' });
+  assert.equal(mlV4Explicit.model, 'bulbul:v4-flash');
+  assert.equal(mlV4Explicit.isCrossLanguagePersona, true);
+  assert.equal(mlV4Explicit.supported, true);
+
+  const mlV4ViaSpeaker = resolveSarvamLanguageSpec('ml', {
+    SARVAM_SPEAKER_ML: 'simran_en_customer',
+  });
+  assert.equal(mlV4ViaSpeaker.model, 'bulbul:v4-flash');
+  assert.equal(mlV4ViaSpeaker.voiceName, 'simran_en_customer');
+  assert.equal(mlV4ViaSpeaker.isCrossLanguagePersona, true);
+
+  // Cross-language personas are clearly flagged vs native matches
+  assert.equal(resolveSarvamLanguageSpec('en', {}).isCrossLanguagePersona, false);
+  assert.equal(resolveSarvamLanguageSpec('te', {}).isCrossLanguagePersona, true);
+  assert.equal(
+    resolveSarvamLanguageSpec('ta', { SARVAM_SPEAKER_TA: 'gokul_ta_narration' }).isCrossLanguagePersona,
+    false
+  );
+
+  // Google Chirp 3 HD supports all 5 locales while preserving Male preference for kn & ml
+  for (const lang of ['en', 'te', 'ta', 'kn', 'ml']) {
+    const gSpec = resolveGoogleLanguageSpec(lang, {});
+    assert.equal(gSpec.supported, true);
+    assert.match(gSpec.voiceName, /-Chirp3-HD-/);
+  }
+  assert.equal(resolveGoogleLanguageSpec('kn', {}).gender, 'Male');
+  assert.equal(resolveGoogleLanguageSpec('ml', {}).gender, 'Male');
+
+  // 3. Missing credentials throw structured 503 error cleanly
+  await assert.rejects(
+    () => synthesizeWithSarvam('Hello', { languageId: 'en' }, { env: {} }),
+    (err) => err.code === 'MISSING_CREDENTIALS' && err.httpStatus === 503
+  );
+  await assert.rejects(
+    () => synthesizeWithGoogleChirp3('Hello', { languageId: 'en' }, { env: {} }),
+    (err) => err.code === 'MISSING_CREDENTIALS' && err.httpStatus === 503
+  );
+
+  // 4. Mocked Sarvam synthesis verifies auth header, target_language_code, base64 audio, and error handling
+  const sarvamPayloads = [];
+  const fakeMp3Base64 = Buffer.from([0x49, 0x44, 0x33, 0x03]).toString('base64');
+  const sarvamResult = await synthesizeWithSarvam(
+    'నమస్కారం రైతన్నా!',
+    { languageId: 'te', rate: 0.94 },
+    {
+      env: { SARVAM_API_KEY: 'test-sarvam-key-do-not-leak' },
+      fetchImpl: async (_url, init) => {
+        assert.equal(init.headers['api-subscription-key'], 'test-sarvam-key-do-not-leak');
+        sarvamPayloads.push(JSON.parse(init.body));
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { request_id: 'req-1', audios: [fakeMp3Base64] };
+          },
+        };
+      },
+    }
+  );
+  assert.equal(sarvamResult.providerKey, 'sarvam');
+  assert.equal(sarvamResult.providerName, 'sarvam-bulbul');
+  assert.equal(sarvamResult.model, 'bulbul:v4-flash');
+  assert.equal(sarvamPayloads[0].target_language_code, 'te-IN');
+  assert.equal(sarvamPayloads[0].output_audio_codec, 'mp3');
+
+  // Invalid credentials (401), rate limit (429), malformed payload, and timeout (AbortError) never leak API key
+  for (const [status, expectedCode] of [
+    [401, 'INVALID_CREDENTIALS'],
+    [429, 'RATE_LIMITED'],
+  ]) {
+    await assert.rejects(
+      () =>
+        synthesizeWithSarvam(
+          'Test',
+          { languageId: 'en' },
+          {
+            env: { SARVAM_API_KEY: 'super-secret-key' },
+            fetchImpl: async () => ({ ok: false, status }),
+          }
+        ),
+      (err) => err.code === expectedCode && !err.message.includes('super-secret-key')
+    );
+  }
+  await assert.rejects(
+    () =>
+      synthesizeWithSarvam(
+        'Test',
+        { languageId: 'en' },
+        {
+          env: { SARVAM_API_KEY: 'super-secret-key' },
+          fetchImpl: async () => ({
+            ok: true,
+            status: 200,
+            async json() {
+              return { audios: [] };
+            },
+          }),
+        }
+      ),
+    (err) => err.code === 'MALFORMED_RESPONSE'
+  );
+  await assert.rejects(
+    () =>
+      synthesizeWithSarvam(
+        'Test',
+        { languageId: 'en' },
+        {
+          env: { SARVAM_API_KEY: 'super-secret-key' },
+          fetchImpl: async () => {
+            const abortErr = new Error('aborted');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+          },
+        }
+      ),
+    (err) => err.code === 'TIMEOUT' && err.httpStatus === 504
+  );
+
+  // 5. Mocked Google Chirp 3 HD strictly enforces NO SSML, NO speakingRate, and NO pitch
+  const googleBodies = [];
+  const googleRes = await synthesizeWithGoogleChirp3(
+    'Hello farmer, drainage helps paddy roots.',
+    { languageId: 'en', rate: 0.9, pitch: '+2Hz' },
+    {
+      env: { GOOGLE_ACCESS_TOKEN: 'mock-access-token', GOOGLE_CLOUD_PROJECT: 'demo-proj' },
+      fetchImpl: async (_url, init) => {
+        assert.equal(init.headers['x-goog-user-project'], 'demo-proj');
+        googleBodies.push(JSON.parse(init.body));
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { audioContent: fakeMp3Base64 };
+          },
+        };
+      },
+    }
+  );
+  assert.equal(googleRes.providerKey, 'google');
+  assert.equal(googleRes.providerName, 'google-chirp3-hd');
+  assert.equal(googleRes.model, 'chirp3-hd');
+  assert.equal(googleBodies[0].input.ssml, undefined);
+  assert.equal(typeof googleBodies[0].input.text, 'string');
+  assert.equal(googleBodies[0].audioConfig.audioEncoding, 'MP3');
+  assert.equal(googleBodies[0].audioConfig.speakingRate, undefined);
+  assert.equal(googleBodies[0].audioConfig.pitch, undefined);
+
+  // 6. Provider auto-selection & clean whole-response failover inside providerManager
+  const autoCandidatesNoKeys = selectCandidateProviders({
+    configuredProvider: 'auto',
+    languageId: 'te',
+    env: {},
+  });
+  assert.deepEqual(autoCandidatesNoKeys, ['existing']);
+
+  const autoCandidatesAllKeys = selectCandidateProviders({
+    configuredProvider: 'auto',
+    languageId: 'te',
+    env: { SARVAM_API_KEY: 'k', GOOGLE_ACCESS_TOKEN: 't' },
+  });
+  assert.deepEqual(autoCandidatesAllKeys, ['sarvam', 'google', 'existing']);
+
+  const managerFailover = await synthesizeWithProviderManager(
+    'Hello farmer',
+    { languageId: 'en' },
+    {
+      env: { TTS_PROVIDER: 'auto', SARVAM_API_KEY: 'k', GOOGLE_ACCESS_TOKEN: 't' },
+      cache: new Map(),
+      adapters: {
+        sarvam: async () => {
+          throw new Error('Simulated 429');
+        },
+        google: async () => ({
+          audioBuffer: Buffer.from([1, 2, 3]),
+          contentType: 'audio/mpeg',
+          voiceName: 'en-IN-Chirp3-HD-Aoede',
+          languageId: 'en',
+          locale: 'en-IN',
+          gender: 'Female',
+          providerKey: 'google',
+          providerName: 'google-chirp3-hd',
+          model: 'chirp3-hd',
+        }),
+      },
+    }
+  );
+  assert.equal(managerFailover.providerKey, 'google');
+  assert.equal(managerFailover.fallbackActivated, true);
+
+  // 7. Prevent mixing providers/voices across chunks in one turn (`createTtsCoordinator`)
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:mock-chunk';
+  URL.revokeObjectURL = () => {};
+  try {
+    let callIdx = 0;
+    const browserUsed = [];
+    const mixedCoordinator = createTtsCoordinator({
+      neuralProvider: {
+        async fetchAudioPayload() {
+          callIdx += 1;
+          return {
+            blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }),
+            meta:
+              callIdx === 1
+                ? { provider: 'sarvam-bulbul', voiceId: 'simran_en_customer', languageId: 'te' }
+                : { provider: 'msedge-tts', voiceId: 'te-IN-ShrutiNeural', languageId: 'te' },
+          };
+        },
+        abortAll() {},
+      },
+      browserProvider: {
+        refreshVoices() {},
+        stop() {},
+        speakSegment(seg, opts) {
+          browserUsed.push({ seg, lang: opts.languageId });
+          opts.onStart?.();
+          opts.onEnd?.();
+        },
+      },
+      createAudio: () => ({
+        onended: null,
+        onerror: null,
+        src: '',
+        pause() {},
+        async play() {},
+      }),
+    });
+
+    // Long (>480 char) multi-sentence response forces >1 chunk so chunk 1 vs chunk 2 provider/voice mismatch
+    // triggers one clean whole-response browser fallback without mixing speakers
+    const longMultiChunkText =
+      'ఈ వాక్యం మొదటి విభాగం కోసం చాలా పొడవైన వ్యవసాయ వివరణగా రాయబడింది మరియు పొలంలో నీటి పారుదల అలాగే మట్టి పరీక్ష ప్రాముఖ్యతను రైతులకు వివరిస్తుంది. ' +
+      'రెండవ విభాగంలో పంట బీమా, ఈ-క్రాప్ నమోదు, మరియు రైతు సేవా కేంద్రం సహాయం గురించి కూడా స్పష్టంగా అదనపు సమాచారం ఇవ్వబడింది కాబట్టి ఇది తప్పకుండా రెండవ భాగంలోకి వెళుతుంది. ' +
+      'మూడవ వాక్యంలో వ్యవసాయ అధికారి సలహాతో మాత్రమే ఎరువులు మరియు పురుగుమందులు వాడాలని మరొకసారి సురక్షితమైన హెచ్చరిక అందించబడుతోంది. ' +
+      'నాల్గవ వాక్యంలో కూడా రైతు మిత్ర సహాయంతో మీ పొలం పరిస్థితిని మరియు పంట సంరక్షణ చర్యలను ఎప్పటికప్పుడు నోట్స్లో భద్రపరుచుకుని సురక్షితంగా కొనసాగించవచ్చని స్పష్టంగా తెలియజేస్తున్నాము. ' +
+      'ఐదవ వాక్యంలో పంట నష్టపరిహారం మరియు ప్రభుత్వ పథకాల వివరాలను స్థానిక రైతు సేవా కేంద్రంలో మాత్రమే నిర్ధారించుకోవాలని మరోసారి గుర్తు చేస్తున్నాము.';
+    await mixedCoordinator.speak('mix-test', longMultiChunkText, { languageId: 'te' });
+    await new Promise((r) => setTimeout(r, 90));
+    assert.ok(callIdx >= 2);
+    assert.ok(browserUsed.length >= 1);
+    assert.equal(browserUsed[0].lang, 'te');
+    mixedCoordinator.stop();
+  } finally {
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
+  }
+});
+
+test('Conversational Speech Rhythm, Pronunciation Dictionaries across 19 concepts & 5 languages, and Safety Warnings', async () => {
+  const { AGRICULTURAL_CONCEPTS, applyLanguagePronunciation } = await import(
+    '../src/services/tts/agriculturalPronunciation.js'
+  );
+  const { buildSpeechSegments, prepareSpeechText, sanitizeForSpokenOutput } = await import(
+    '../src/services/tts/speechFormatter.js'
+  );
+  const { classifySpeechStyle, SPEECH_STYLES } = await import(
+    '../src/services/tts/speechStyle.js'
+  );
+  const { VOICE_TEST_SAMPLES } = await import(
+    '../src/services/tts/voiceTestSamples.js'
+  );
+
+  // 1. All 19 agricultural concepts are tracked & language isolation is strict
+  assert.equal(AGRICULTURAL_CONCEPTS.length, 19);
+  assert.equal(applyLanguagePronunciation('RSK మరియు 10 గ్రా.', 'ta').includes('గ్రాములు'), false);
+  assert.match(prepareSpeechText('Use Urea, DAP, and NPK at RSK based on soil testing.', 'en'), /D A P.*N P K.*Rythu Seva Kendra/);
+
+  // 2. Spoken sanitization removes URLs, markdown, internal IDs while preserving vital safety instructions
+  const screenAdvice =
+    '**Important:** Visit RSK with Farmer ID (`conv_12345`). Do not spray unverified pesticides without officer inspection. More info: https://apagrisnet.gov.in';
+  const spokenOnly = prepareSpeechText(sanitizeForSpokenOutput(screenAdvice), 'en');
+  assert.equal(/https?:\/\//.test(spokenOnly), false);
+  assert.equal(/conv_12345/.test(spokenOnly), false);
+  assert.match(spokenOnly, /Do not spray unverified pesticides/i);
+
+  // 3. Spoken response stays concise and separate from detailed screen response
+  const diseaseTurn = getAgriculturalAdviceWithMeta(
+    'Soil is wet or waterlogged',
+    [
+      { question: 'My paddy leaves have spots', answer: 'Which part?', intent: INTENTS.CROP_DISEASE },
+      { question: 'On lower older leaves', answer: 'Soil condition?', intent: INTENTS.CROP_DISEASE },
+    ],
+    { languageId: 'en' }
+  );
+  assert.ok(diseaseTurn.voiceText.length < diseaseTurn.text.length);
+  assert.equal(/https?:\/\//.test(diseaseTurn.voiceText), false);
+  assert.match(diseaseTurn.voiceText, /Agriculture Officer/i);
+
+  // 4. All 9 speaking intentions classify sensibly without random drama
+  assert.equal(
+    classifySpeechStyle({ voiceText: 'Hello farmer, welcome to Rythu Mitra.' }),
+    SPEECH_STYLES.GREETING
+  );
+  assert.equal(
+    classifySpeechStyle({ voiceText: 'Report crop loss within 48 hours immediately.' }),
+    SPEECH_STYLES.URGENT
+  );
+
+  // 5. All 5 voice comparison cards carry identical 3-sentence structure (Greeting + Explanation + Question)
+  for (const sample of VOICE_TEST_SAMPLES) {
+    const segs = buildSpeechSegments(sample.sampleText, sample.style, sample.languageId);
+    assert.ok(segs.length >= 1);
+    assert.ok(sample.providers.existing && sample.providers.sarvam && sample.providers.google);
+    assert.match(sample.sampleText, /\?$/);
+  }
+});
+
+test('Review Pass Corrections: Sarvam v4/v3, streaming & REST MP3 formats, speaker validation & strict cache keys', async () => {
+  const {
+    buildServerAudioCacheKey,
+    synthesizeWithProviderManager,
+  } = await import('../server/tts/providerManager.js');
+  const {
+    resolveSarvamLanguageSpec,
+    synthesizeWithSarvam,
+  } = await import('../server/tts/providers/sarvamProvider.js');
+  const { createNeuralTtsProvider } = await import('../src/services/tts/neuralTtsProvider.js');
+
+  // 1. Validate speaker/model compatibility guard (no v3 names sent to v4-flash or vice versa)
+  assert.throws(
+    () =>
+      resolveSarvamLanguageSpec('te', {
+        SARVAM_MODEL: 'bulbul:v4-flash',
+        SARVAM_SPEAKER_TE: 'priya',
+      }),
+    (err) => err.code === 'INVALID_CONFIGURATION' && err.httpStatus === 400
+  );
+  assert.throws(
+    () =>
+      resolveSarvamLanguageSpec('te', {
+        SARVAM_MODEL: 'bulbul:v3',
+        SARVAM_SPEAKER_TE: 'simran_en_customer',
+      }),
+    (err) => err.code === 'INVALID_CONFIGURATION' && err.httpStatus === 400
+  );
+
+  // 2. Verify Sarvam HTTP streaming mode reads raw audio bytes & content-type accurately for MP3 playback
+  const rawMp3StreamBytes = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x11, 0x22]);
+  const streamResult = await synthesizeWithSarvam(
+    'నమస్కారం కర్ഷకനേ',
+    { languageId: 'ml', rate: 0.96 },
+    {
+      env: {
+        SARVAM_API_KEY: 'test-key',
+        SARVAM_MODEL: 'bulbul:v4-flash',
+        SARVAM_USE_STREAMING: 'true',
+      },
+      fetchImpl: async (url, init) => {
+        assert.match(url, /\/text-to-speech\/stream$/);
+        const body = JSON.parse(init.body);
+        assert.equal(body.model, 'bulbul:v4-flash');
+        assert.equal(body.target_language_code, 'ml-IN');
+        assert.equal(body.output_audio_codec, 'mp3');
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(rawMp3StreamBytes.slice(0, 3));
+            controller.enqueue(rawMp3StreamBytes.slice(3));
+            controller.close();
+          },
+        });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['content-type', 'audio/mpeg']]),
+          body: stream,
+        };
+      },
+    }
+  );
+  assert.equal(streamResult.contentType, 'audio/mpeg');
+  assert.equal(streamResult.model, 'bulbul:v4-flash');
+  assert.equal(streamResult.isCrossLanguagePersona, true);
+  assert.deepEqual(new Uint8Array(streamResult.audioBuffer), rawMp3StreamBytes);
+
+  // Reject JSON error masked behind 200 on streaming endpoint
+  await assert.rejects(
+    () =>
+      synthesizeWithSarvam(
+        'Test',
+        { languageId: 'en' },
+        {
+          env: { SARVAM_API_KEY: 'test-key', SARVAM_USE_STREAMING: 'true' },
+          fetchImpl: async () => ({
+            ok: true,
+            status: 200,
+            headers: new Map([['content-type', 'application/json']]),
+            async arrayBuffer() {
+              return new TextEncoder().encode('{"error":"bad"}').buffer;
+            },
+          }),
+        }
+      ),
+    (err) => err.code === 'MALFORMED_RESPONSE'
+  );
+
+  // 3. Server cache key strictly distinguishes text, language, provider, model, voiceId, and speech settings
+  const kBase = buildServerAudioCacheKey({
+    candidateKey: 'sarvam',
+    languageId: 'ml',
+    rate: 0.96,
+    text: 'Farmer A message',
+    env: { SARVAM_MODEL: 'bulbul:v3' },
+  });
+  const kDiffModel = buildServerAudioCacheKey({
+    candidateKey: 'sarvam',
+    languageId: 'ml',
+    rate: 0.96,
+    text: 'Farmer A message',
+    env: { SARVAM_MODEL: 'bulbul:v4-flash' },
+  });
+  const kDiffVoice = buildServerAudioCacheKey({
+    candidateKey: 'sarvam',
+    languageId: 'te',
+    rate: 0.96,
+    text: 'Farmer A message',
+    env: { SARVAM_MODEL: 'bulbul:v4-flash', SARVAM_SPEAKER_TE: 'gokul_te_conversational' },
+  });
+  const kDiffLang = buildServerAudioCacheKey({
+    candidateKey: 'sarvam',
+    languageId: 'ta',
+    rate: 0.96,
+    text: 'Farmer A message',
+    env: { SARVAM_MODEL: 'bulbul:v4-flash' },
+  });
+  const kDiffRate = buildServerAudioCacheKey({
+    candidateKey: 'sarvam',
+    languageId: 'te',
+    rate: 1.05,
+    text: 'Farmer A message',
+    env: { SARVAM_MODEL: 'bulbul:v4-flash' },
+  });
+  const kDiffText = buildServerAudioCacheKey({
+    candidateKey: 'sarvam',
+    languageId: 'ml',
+    rate: 0.96,
+    text: 'Farmer B message',
+    env: { SARVAM_MODEL: 'bulbul:v3' },
+  });
+  assert.equal(new Set([kBase, kDiffModel, kDiffVoice, kDiffLang, kDiffRate, kDiffText]).size, 6);
+
+  // Verify live cache in synthesizeWithProviderManager never reuses audio when voice overrides change
+  const testCache = new Map();
+  let sarvamCalls = 0;
+  const mockAdapter = async (txt, opts) => {
+    sarvamCalls += 1;
+    return {
+      audioBuffer: Buffer.from([sarvamCalls, 2, 3]),
+      contentType: 'audio/mpeg',
+      voiceName: opts.languageId,
+      languageId: opts.languageId,
+      locale: `${opts.languageId}-IN`,
+      gender: 'Female',
+      providerKey: 'sarvam',
+      providerName: 'sarvam-bulbul',
+      model: 'bulbul:v4-flash',
+    };
+  };
+  await synthesizeWithProviderManager(
+    'Hello farmer',
+    { languageId: 'te', rate: 0.96 },
+    {
+      env: { TTS_PROVIDER: 'sarvam', SARVAM_API_KEY: 'k', SARVAM_SPEAKER_TE: 'simran_en_customer' },
+      cache: testCache,
+      adapters: { sarvam: mockAdapter },
+    }
+  );
+  await synthesizeWithProviderManager(
+    'Hello farmer',
+    { languageId: 'te', rate: 0.96 },
+    {
+      env: { TTS_PROVIDER: 'sarvam', SARVAM_API_KEY: 'k', SARVAM_SPEAKER_TE: 'kavya_te_conversational' },
+      cache: testCache,
+      adapters: { sarvam: mockAdapter },
+    }
+  );
+  assert.equal(sarvamCalls, 2);
+
+  // 4. Client neuralTtsProvider cache distinguishes model & style / rate changes cleanly
+  const origFetch = globalThis.fetch;
+  let fetchCount = 0;
+  globalThis.fetch = async (_url, init) => {
+    fetchCount += 1;
+    const body = JSON.parse(init.body);
+    return {
+      ok: true,
+      headers: new Map([
+        ['X-Rythu-Tts-Voice', body.voice],
+        ['X-Rythu-Tts-Lang', body.languageId],
+        ['X-Rythu-Tts-Provider', body.provider || 'msedge-tts'],
+        ['X-Rythu-Tts-Provider-Key', body.provider || 'existing'],
+        ['X-Rythu-Tts-Model', 'chirp3-hd'],
+      ]),
+      async blob() {
+        return new Blob([rawMp3StreamBytes], { type: 'audio/mpeg' });
+      },
+    };
+  };
+  try {
+    const clientProvider = createNeuralTtsProvider();
+    const p1 = await clientProvider.fetchAudioPayload(
+      { text: 'Paddy care tip.', style: 'FRIENDLY', neuralRate: 0.96, neuralPitch: '+1Hz' },
+      'en',
+      { provider: 'google' }
+    );
+    assert.equal(p1.blob.type, 'audio/mpeg');
+    await clientProvider.fetchAudioPayload(
+      { text: 'Paddy care tip.', style: 'CAUTIOUS', neuralRate: 0.92, neuralPitch: '-1Hz' },
+      'en',
+      { provider: 'google' }
+    );
+    assert.equal(fetchCount, 2);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Crop Diversification & Risk Planning: TEST 1-10 covering negation, Dharmavaram/Sri Sathya Sai, multi-turn & 5 languages', async () => {
+  const { resolveAdministrativeLocation } = await import(
+    '../src/services/locationContext.js'
+  );
+
+  // TEST 1: Exact supplied Telugu message with location Dharmavaram -> CROP_DIVERSIFICATION_AND_RISK_PLANNING,
+  // no compensation-first flow, location not requested again, first question is irrigation availability
+  const suppliedTeluguMsg =
+    'నమస్కారం మా ఇంటి దగ్గర మంచి పొలం ఉందని కొన్నాను తర్వాత అతి భారీ వర్షాల వల్ల ఆ పొలం నాశనం అయిపోయింది నేను వరి పంట వేశాను వరి పంట పూర్తిగా నాశనం అయిపోవడం వల్ల అది ఎక్కువగా జనాలకు ఉపయోగకరంగా కాకపోగా నాకు కూడా నష్టం తీసుకొచ్చింది ప్రభుత్వాన్ని నుంచి ఎటువంటి సాయం దొరకదు అని తెలిసింది కాబట్టి నేను వచ్చే పంటని ఎలా వేయాలి ఎటువంటి సహాయం తీసుకోవాలి ఎటువంటి precautions తీసుకోవాలి అంటే నేను వచ్చే ఏడాది వేరే పంట వేద్దాం అనుకుంటున్నాను నేను ఇప్పుడు నా భూమిలో ధాన్యం పంట వేసాను కాబట్టి ధాన్యం కాకుండా నా భూమిలో ఎటువంటి పంట వేయవచ్చు అలాగే నా భూమిలో భవిష్యత్తులో ఇంకా వేరే పంట వేసినా కూడా నష్టం వచ్చినట్లయితే అప్పుడు నేనేం చేయాలి';
+
+  const t1 = getAgriculturalAdviceWithMeta(suppliedTeluguMsg, [], {
+    languageId: 'te',
+    regionId: 'rayalaseema',
+    locationContext: {
+      state: 'Andhra Pradesh',
+      region: 'Anantapur area',
+      mandal: 'Dharmavaram',
+    },
+  });
+  assert.equal(t1.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  assert.match(t1.text, /శ్రీ సత్యసాయి జిల్లా/);
+  assert.match(t1.text, /పరిహారం గురించి మళ్లీ మళ్లీ అడగకుండా/);
+  assert.match(t1.text, /నీటి సౌకర్యం ఎలా ఉంది/);
+  assert.equal(/మీరు ఏ ప్రాంతంలో|ఏ గ్రామంలో|ఏ మండలంలో ఉంటారో చెప్పండి/.test(t1.text), false);
+  assert.ok(t1.options.some((o) => o.includes('వర్షాధారం')));
+  assert.ok(t1.options.some((o) => o.includes('బోరు')));
+  assert.ok(t1.voiceText.length < t1.text.length);
+  assert.match(t1.voiceText, /నీటి సౌకర్యం/);
+
+  // TEST 2: "ప్రభుత్వం నుంచి సహాయం రాదు. వరి కాకుండా ఏ పంట వేయాలి?" -> Crop diversification, not compensation
+  const t2 = getAgriculturalAdviceWithMeta(
+    'ప్రభుత్వం నుంచి సహాయం రాదు. వరి కాకుండా ఏ పంట వేయాలి?',
+    [],
+    { languageId: 'te', regionId: 'rayalaseema' }
+  );
+  assert.equal(t2.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+
+  // TEST 3: "నాకు పరిహారం వద్దు. వచ్చే ఏడాది పంట నష్టం రాకుండా ఏం చేయాలి?" -> Future risk planning
+  const t3 = getAgriculturalAdviceWithMeta(
+    'నాకు పరిహారం వద్దు. వచ్చే ఏడాది పంట నష్టం రాకుండా ఏం చేయాలి?',
+    [],
+    { languageId: 'te' }
+  );
+  assert.equal(t3.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+
+  // TEST 4: Explicit compensation question still routes cleanly into CROP_LOSS_COMPENSATION
+  const t4 = getAgriculturalAdviceWithMeta(
+    'వర్షం వల్ల పంట పోయింది. పరిహారం ఎలా పొందాలి?',
+    [],
+    { languageId: 'te', regionId: 'coastal' }
+  );
+  assert.equal(t4.intent, INTENTS.CROP_LOSS_COMPENSATION);
+
+  // TEST 5: Crop diversification primary with crop insurance enrollment as secondary requested topic
+  const t5 = getAgriculturalAdviceWithMeta(
+    'నా పంట వర్షం వల్ల పోయింది. వచ్చే పంట ఏది వేయాలి? బీమా కూడా ఎలా తీసుకోవాలి?',
+    [],
+    { languageId: 'te', regionId: 'rayalaseema' }
+  );
+  assert.equal(t5.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  assert.ok(t5.secondaryIntents.includes(INTENTS.CROP_LOSS_COMPENSATION));
+
+  // TEST 6: Dharmavaram resolves under Sri Sathya Sai district (not present-day Anantapuramu),
+  // while bare "Anantapur" distinguishes district vs region vs mandal
+  const dharmavaramLoc = resolveAdministrativeLocation(
+    [{ question: 'నేను ధర్మవరంలో ఉంటాను.' }],
+    'te'
+  );
+  assert.equal(dharmavaramLoc.district, 'Sri Sathya Sai');
+  assert.equal(dharmavaramLoc.mandal, 'Dharmavaram');
+  assert.notEqual(dharmavaramLoc.district, 'Anantapuramu');
+
+  const bareAnantapurLoc = resolveAdministrativeLocation(
+    [{ question: 'అనంతపురం' }],
+    'te'
+  );
+  assert.equal(bareAnantapurLoc.isAnantapurAmbiguous, true);
+
+  // TEST 7 & TEST 8: Multi-turn slot collection with "నాకు నేల రకం తెలియదు." (accepts uncertainty cleanly),
+  // never repeats answered questions, preserves all slots, and generates tailored shortlist + safeguards
+  const turns = [];
+  const startMsg = `${suppliedTeluguMsg} నా పొలం ధర్మవరంలో ఉంది.`;
+  const r1 = getAgriculturalAdviceWithMeta(startMsg, turns, {
+    languageId: 'te',
+    regionId: 'rayalaseema',
+  });
+  assert.equal(r1.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  assert.equal(r1.collectedSummary.district, 'Sri Sathya Sai');
+  turns.push({
+    question: startMsg,
+    answer: r1.text,
+    intent: r1.intent,
+    options: r1.options,
+    collectedSummary: r1.collectedSummary,
+  });
+
+  // Turn 2: Irrigation answered -> should ask Soil next (never ask location or irrigation again!)
+  const r2 = getAgriculturalAdviceWithMeta('పూర్తిగా వర్షాధారం', turns, {
+    languageId: 'te',
+    regionId: 'rayalaseema',
+  });
+  assert.equal(r2.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  assert.match(r2.text, /నేల రకం/);
+  assert.equal(/నీటి సౌకర్యం ఎలా ఉంది/.test(r2.text), false);
+  turns.push({
+    question: 'పూర్తిగా వర్షాధారం',
+    answer: r2.text,
+    intent: r2.intent,
+    options: r2.options,
+    collectedSummary: r2.collectedSummary,
+  });
+
+  // Turn 3 (TEST 7): "నాకు నేల రకం తెలియదు." -> accepts unknown cleanly & advances to Acres
+  const r3 = getAgriculturalAdviceWithMeta('నాకు నేల రకం తెలియదు.', turns, {
+    languageId: 'te',
+    regionId: 'rayalaseema',
+  });
+  assert.equal(r3.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  assert.match(r3.text, /ఎన్ని ఎకరాలు/);
+  assert.equal(/నేల రకం ఏమిటి/.test(r3.text), false);
+  turns.push({
+    question: 'నాకు నేల రకం తెలియదు.',
+    answer: r3.text,
+    intent: r3.intent,
+    options: r3.options,
+    collectedSummary: r3.collectedSummary,
+  });
+
+  // Turn 4: Acres -> asks Season
+  const r4 = getAgriculturalAdviceWithMeta('3 ఎకరాలు', turns, {
+    languageId: 'te',
+    regionId: 'rayalaseema',
+  });
+  assert.match(r4.text, /ఏ సీజన్/);
+  turns.push({
+    question: '3 ఎకరాలు',
+    answer: r4.text,
+    intent: r4.intent,
+    options: r4.options,
+    collectedSummary: r4.collectedSummary,
+  });
+
+  // Turn 5: Season -> asks Waterlogging history
+  const r5 = getAgriculturalAdviceWithMeta('ఖరీఫ్ / వర్షాకాలం (జూన్–సెప్టెంబర్)', turns, {
+    languageId: 'te',
+    regionId: 'rayalaseema',
+  });
+  assert.match(r5.text, /నష్టం ప్రధానంగా దేనివల్ల/);
+  turns.push({
+    question: 'ఖరీఫ్ / వర్షాకాలం (జూన్–సెప్టెంబర్)',
+    answer: r5.text,
+    intent: r5.intent,
+    options: r5.options,
+    collectedSummary: r5.collectedSummary,
+  });
+
+  // Turn 6: Waterlogging -> presents tailored shortlist, diversification plan, rain prep & action checklist
+  const r6 = getAgriculturalAdviceWithMeta('పొలంలో చాలా రోజులు నీరు నిలిచిపోయింది', turns, {
+    languageId: 'te',
+    regionId: 'rayalaseema',
+  });
+  assert.equal(r6.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  assert.equal(r6.collectedSummary.district, 'Sri Sathya Sai');
+  assert.equal(r6.collectedSummary.mandal, 'Dharmavaram');
+  assert.equal(r6.collectedSummary.soil, 'unknown');
+  assert.match(r6.text, /ICAR-CRIDA/);
+  assert.match(r6.text, /14447/);
+  assert.match(r6.text, /హామీ ఇవ్వలేము|హామీ ఇవ్వబడదు/);
+  // Never invents chemical dosages or market prices
+  assert.equal(/₹\s*\d+|kg\/acre|ml\/l|chlorpyrifos/i.test(r6.text), false);
+  assert.equal(/https?:\/\//.test(r6.voiceText), false);
+
+  // TEST 9: Future crop damage action query gives immediate actionable checklist without compensation eligibility interview
+  const t9 = getAgriculturalAdviceWithMeta(
+    'భవిష్యత్తులో ఇంకా వేరే పంట వేసినా కూడా నష్టం వచ్చినట్లయితే అప్పుడు నేనేం చేయాలి?',
+    [],
+    { languageId: 'te', locationContext: 'Dharmavaram' }
+  );
+  assert.equal(t9.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  assert.match(t9.text, /ఫోటోలు/);
+  assert.match(t9.text, /రైతు సేవా కేంద్రం|RSK/);
+  assert.match(t9.text, /14447/);
+  assert.match(t9.text, /బీమా ఉన్నట్లయితే మాత్రమే/);
+  assert.equal(/మీకు పంట బీమా ఉందా\?/.test(t9.text), false);
+
+  // TEST 10: Equivalent negation & diversification intent recognition across all 5 languages
+  const fiveLangCases = {
+    en: "Heavy rain destroyed my paddy crop, and I don't expect government compensation. Which other crop should I grow next to avoid future crop loss?",
+    te: 'వర్షంతో వరి నష్టపోయింది. ప్రభుత్వ సహాయం వద్దు. వచ్చే ఏడాది వరి కాకుండా ఏ పంట వేయాలి?',
+    ta: 'கனமழையில் நெற்பயிர் சேதமானது. அரசு இழப்பீடு வேண்டாம். நெல்லுக்கு பதில் அடுத்த பருவத்தில் எந்த பயிர் போடலாம்?',
+    kn: 'ಭಾರಿ ಮಳೆಯಿಂದ ಭತ್ತ ಹಾನಿಯಾಗಿದೆ. ಸರ್ಕಾರದ ಪರಿಹಾರ ಬೇಡ. ಭತ್ತದ ಬದಲು ಮುಂದಿನ ಬೆಳೆ ಯಾವುದು ಬೆಳೆಯಬೇಕು?',
+    ml: 'കനത്ത മഴയിൽ നെൽകൃഷി നശിച്ചു. സർക്കാർ നഷ്ടപരിഹാരം വേണ്ട. നെല്ലിന് പകരം അടുത്ത കൃഷി ഏത് വിള നടാം?',
+  };
+  for (const [langId, msg] of Object.entries(fiveLangCases)) {
+    const res = getAgriculturalAdviceWithMeta(msg, [], { languageId: langId });
+    assert.equal(
+      res.intent,
+      INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING,
+      `Expected CROP_DIVERSIFICATION_AND_RISK_PLANNING for ${langId}`
+    );
+    assert.ok(res.options.length >= 4, `Expected irrigation options for ${langId}`);
+    assert.ok(res.voiceText.length > 0 && res.voiceText.length < res.text.length);
+  }
+});
+
+test('Final Quality Fix: Complete 5-language multi-turn plans, zero English leakage, safety, seasonal context, and mind-switch scenarios', async () => {
+  const { resolveAdministrativeLocation } = await import(
+    '../src/services/locationContext.js'
+  );
+
+  // 1. Complete end-to-end 6-turn + post-plan follow-up test across ALL FIVE languages
+  const e2eFlows = {
+    en: {
+      start: "Heavy rain destroyed my paddy crop, and I don't expect government help. Which other crop should I grow next?",
+      locationContext: { mandal: 'Dharmavaram' },
+      answers: [
+        'Rainfed only',
+        'Red soil',
+        '1–3 acres',
+        'Kharif / Monsoon (Jun–Sep)',
+        'Water remained standing for several days',
+      ],
+      soilFollowUp: 'How should I test my soil?',
+      scriptRegex: /[A-Za-z]/,
+      expectedChecklistMatch: /PMFBY|14447/i,
+      expectedVerificationMatch: /Rythu Seva Kendra|RSK|Agriculture Officer/i,
+      expectedSeasonalDistinction: /ICAR-CRIDA/i,
+      expectedStaticDisclaimer: /does NOT retrieve live IMD|live ANGRAU/i,
+      expectedFollowUpMatch: /Soil Health Card|Rythu Seva Kendra/i,
+    },
+    te: {
+      start: 'భారీ వర్షాల వల్ల వరి పంట నష్టపోయింది. ప్రభుత్వ సహాయం వద్దు. వచ్చే ఏడాది వరి కాకుండా ఏ పంట వేయాలి?',
+      locationContext: { mandal: 'Dharmavaram' },
+      answers: [
+        'పూర్తిగా వర్షాధారం',
+        'ఎర్ర నేల',
+        '1–3 ఎకరాలు',
+        'ఖరీఫ్ / వర్షాకాలం (జూన్–సెప్టెంబర్)',
+        'పొలంలో చాలా రోజులు నీరు నిలిచిపోయింది',
+      ],
+      soilFollowUp: 'మట్టి పరీక్ష ఎలా చేయాలి?',
+      scriptRegex: /[\u0C00-\u0C7F]/,
+      expectedChecklistMatch: /14447/,
+      expectedVerificationMatch: /రైతు సేవా కేంద్రం|వ్యవసాయ అధికారి/,
+      expectedSeasonalDistinction: /ICAR-CRIDA/,
+      expectedStaticDisclaimer: /లైవ్ IMD|లైవ్ ANGRAU/,
+      expectedFollowUpMatch: /మట్టి నమూనా|భూసార|రైతు సేవా కేంద్రం/,
+    },
+    ta: {
+      start: 'கனமழையில் நெற்பயிர் சேதமானது. அரசு இழப்பீடு வேண்டாம். நெல்லுக்கு பதில் அடுத்த பருவத்தில் எந்த பயிர் போடலாம்?',
+      locationContext: { mandal: 'Dharmavaram' },
+      answers: [
+        'மானாவாரி (மழை மட்டும்)',
+        'செம்மண்',
+        '1–3 ஏக்கர்',
+        'காரீஃப் / தென்மேற்கு பருவம் (ஜூன்–செப்)',
+        'வயலில் பல நாட்கள் தண்ணீர் தேங்கியது',
+      ],
+      soilFollowUp: 'மண் பரிசோதனை எப்படி செய்வது?',
+      scriptRegex: /[\u0B80-\u0BFF]/,
+      expectedChecklistMatch: /14447/,
+      expectedVerificationMatch: /வேளாண் விரிவாக்க மையம்|வேளாண் அலுவலர்/,
+      expectedSeasonalDistinction: /ICAR-CRIDA/,
+      expectedStaticDisclaimer: /நேரடி வானிலை/,
+      expectedFollowUpMatch: /மண் பரிசோதனை/,
+    },
+    kn: {
+      start: 'ಭಾರಿ ಮಳೆಯಿಂದ ಭತ್ತ ಹಾನಿಯಾಗಿದೆ. ಸರ್ಕಾರದ ಪರಿಹಾರ ಬೇಡ. ಭತ್ತದ ಬದಲು ಮುಂದಿನ ಬೆಳೆ ಯಾವುದು ಬೆಳೆಯಬೇಕು?',
+      locationContext: { mandal: 'Dharmavaram' },
+      answers: [
+        'ಮಳೆ ಆಧಾರಿತ ಮಾತ್ರ',
+        'ಕೆಂಪು ಮಣ್ಣು',
+        '1–3 ಎಕರೆ',
+        'ಖಾರಿಫ್ / ಮುಂಗಾರು (ಜೂನ್–ಸೆಪ್ಟೆಂಬರ್)',
+        'ಹೊಲದಲ್ಲಿ ಹಲವು ದಿನ ನೀರು ನಿಂತಿತ್ತು',
+      ],
+      soilFollowUp: 'ಮಣ್ಣು ಪರೀಕ್ಷೆ ಹೇಗೆ ಮಾಡಿಸುವುದು?',
+      scriptRegex: /[\u0C80-\u0CFF]/,
+      expectedChecklistMatch: /14447/,
+      expectedVerificationMatch: /ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ|ಕೃಷಿ ಅಧಿಕಾರಿ/,
+      expectedSeasonalDistinction: /ICAR-CRIDA/,
+      expectedStaticDisclaimer: /ನೇರ IMD|ನೇರ ANGRAU/,
+      expectedFollowUpMatch: /ಮಣ್ಣು ಪರೀಕ್ಷೆ/,
+    },
+    ml: {
+      start: 'കനത്ത മഴയിൽ നെൽകൃഷി നശിച്ചു. സർക്കാർ നഷ്ടപരിഹാരം വേണ്ട. നെല്ലിന് പകരം അടുത്ത കൃഷി ഏത് വിള നടാം?',
+      locationContext: { mandal: 'Dharmavaram' },
+      answers: [
+        'മഴയെ ആശ്രയിച്ച് മാത്രം',
+        'ചെമ്മണ്ണ്',
+        '1–3 ഏക്കർ',
+        'ഖാരിഫ് / മഴക്കാലം (ജൂൺ–സെപ്റ്റംബർ)',
+        'പാടത്ത് ദിവസങ്ങളോളം വെള്ളം കെട്ടിനിന്നു',
+      ],
+      soilFollowUp: 'മണ്ണ് പരിശോധന എങ്ങനെ ചെയ്യാം?',
+      scriptRegex: /[\u0D00-\u0D7F]/,
+      expectedChecklistMatch: /14447/,
+      expectedVerificationMatch: /കൃഷിഭവനിലോ|കൃഷി ഓഫീസറെയും|കൃഷിഭവൻ/,
+      expectedSeasonalDistinction: /ICAR-CRIDA/,
+      expectedStaticDisclaimer: /തത്സമയ IMD/,
+      expectedFollowUpMatch: /മണ്ണ് പരിശോധ/,
+    },
+  };
+
+  const englishExplanatoryLeakRegex =
+    /(Tailored Crop|Candidate Crops|Farmer & Field|Risk Diversification Plan|Heavy-Rainfall|Important Uncertainty|Please review the crop shortlist|Based on your conditions|Instead of repeating|Location:|Irrigation:|Soil:|Farm size:|Sowing season:|Official ICAR-CRIDA.*portals|Sure, please use)/i;
+
+  for (const [langId, spec] of Object.entries(e2eFlows)) {
+    const history = [];
+    const stepResponses = [];
+
+    let res = getAgriculturalAdviceWithMeta(spec.start, history, {
+      languageId: langId,
+      locationContext: spec.locationContext,
+    });
+    assert.equal(res.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+    // Turn 1 must never claim "best for your land" or suggest crops solely from mandal name
+    assert.equal(/best crop for your land|ఉత్తమమైన పంట/i.test(res.text), false);
+    stepResponses.push(res);
+    history.push({
+      question: spec.start,
+      answer: res.text,
+      intent: res.intent,
+      options: res.options,
+      collectedSummary: res.collectedSummary,
+    });
+
+    for (const answer of spec.answers) {
+      res = getAgriculturalAdviceWithMeta(answer, history, {
+        languageId: langId,
+        locationContext: spec.locationContext,
+      });
+      assert.equal(res.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+      stepResponses.push(res);
+      history.push({
+        question: answer,
+        answer: res.text,
+        intent: res.intent,
+        options: res.options,
+        collectedSummary: res.collectedSummary,
+      });
+    }
+
+    const finalPlan = stepResponses[stepResponses.length - 1];
+    assert.equal(finalPlan.isDiversificationFinal, true, `Expected final plan for ${langId}`);
+    assert.equal(finalPlan.collectedSummary.district, 'Sri Sathya Sai');
+    assert.equal(finalPlan.collectedSummary.mandal, 'Dharmavaram');
+    // Final text & voice in selected script
+    assert.match(finalPlan.text, spec.scriptRegex);
+    assert.match(finalPlan.voiceText, spec.scriptRegex);
+    assert.ok(finalPlan.voiceText.length > 0 && finalPlan.voiceText.length < finalPlan.text.length);
+    assert.equal(/https?:\/\//.test(finalPlan.voiceText), false);
+
+    // Zero accidental English explanatory paragraphs in regional languages
+    if (langId !== 'en') {
+      assert.equal(
+        englishExplanatoryLeakRegex.test(finalPlan.text),
+        false,
+        `Unexpected English paragraph in ${langId} final text`
+      );
+      assert.equal(
+        /[A-Za-z]{4,}\s+[a-z]{3,}/.test(finalPlan.voiceText),
+        false,
+        `Unexpected English prose in ${langId} voiceText`
+      );
+    }
+
+    // Safety, agricultural verification, seasonal distinction & no invented quantities
+    assert.match(finalPlan.text, spec.expectedVerificationMatch);
+    assert.match(finalPlan.text, spec.expectedSeasonalDistinction);
+    assert.match(finalPlan.text, spec.expectedStaticDisclaimer);
+    assert.match(finalPlan.text, spec.expectedChecklistMatch);
+    assert.equal(
+      /BPT\s*\d+|MTU\s*\d+|kg\/acre|kg\/ha|urea\s*\d|dap\s*\d|chlorpyrifos|imidacloprid|ml\/l|₹\s*\d+|quintal/i.test(
+        finalPlan.text
+      ),
+      false,
+      `Invented agricultural quantities detected in ${langId}`
+    );
+
+    // Rainfed should NOT include paddy
+    assert.equal(/paddy|నెற்பயிர்|వరి|ಭತ್ತ|നെൽകൃഷി/i.test(finalPlan.collectedSummary.cropsEvaluated), false);
+
+    // Language preserved after final recommendation for official links & custom follow-up questions
+    const linksClick = getAgriculturalAdviceWithMeta(finalPlan.options[1], history, {
+      languageId: langId,
+      locationContext: spec.locationContext,
+    });
+    assert.match(linksClick.text, spec.scriptRegex);
+    assert.match(linksClick.voiceText, spec.scriptRegex);
+    if (langId !== 'en') {
+      assert.equal(englishExplanatoryLeakRegex.test(linksClick.text), false);
+    }
+
+    const followUpRes = getAgriculturalAdviceWithMeta(spec.soilFollowUp, history, {
+      languageId: langId,
+      locationContext: spec.locationContext,
+    });
+    assert.match(followUpRes.text, spec.expectedFollowUpMatch);
+    assert.match(followUpRes.voiceText, spec.scriptRegex);
+  }
+
+  // 2. Unknown soil type + missing sowing season ("not decided yet") -> uncertainty warnings present
+  const uncertainTurns = [];
+  const uStart = "Heavy rain damaged my paddy, I don't expect govt compensation. What crop next?";
+  let uRes = getAgriculturalAdviceWithMeta(uStart, uncertainTurns, {
+    languageId: 'en',
+    locationContext: { district: 'Anantapuramu', mandal: 'Dharmavaram' }, // stale district metadata still resolves Dharmavaram to Sri Sathya Sai!
+  });
+  assert.equal(uRes.collectedSummary.district, 'Sri Sathya Sai');
+  uncertainTurns.push({ question: uStart, answer: uRes.text, intent: uRes.intent, options: uRes.options, collectedSummary: uRes.collectedSummary });
+
+  const uAnswers = [
+    'Limited borewell irrigation',
+    "I don't know",
+    '1–3 acres',
+    'Not decided yet',
+    'Water remained standing for several days',
+  ];
+  for (const ans of uAnswers) {
+    uRes = getAgriculturalAdviceWithMeta(ans, uncertainTurns, { languageId: 'en' });
+    uncertainTurns.push({
+      question: ans,
+      answer: uRes.text,
+      intent: uRes.intent,
+      options: uRes.options,
+      collectedSummary: uRes.collectedSummary,
+    });
+  }
+  assert.equal(uRes.collectedSummary.district, 'Sri Sathya Sai');
+  assert.equal(uRes.collectedSummary.soil, 'unknown');
+  assert.equal(uRes.collectedSummary.season, 'unknown');
+  assert.equal(uRes.collectedSummary.uncertaintyLevel, 'high');
+  assert.match(uRes.text, /Limited borewell irrigation/i);
+  assert.match(uRes.text, /Material uncertainty warning/i);
+  assert.match(uRes.text, /Missing sowing season notice/i);
+  assert.match(uRes.text, /high-water paddy is avoided/i);
+  assert.equal(/best crop for your land/i.test(uRes.text), false);
+  // Limited borewell irrigation + standing water must NOT shortlist paddy
+  assert.equal(/Paddy/i.test(uRes.collectedSummary.cropsEvaluated), false);
+
+  // 3. Farmer changing mind mid-flow to explicitly ask for compensation (preserves Dharmavaram -> Sri Sathya Sai, crop, acres!)
+  const switchHistory = [];
+  const s1Msg = 'ధర్మవరంలో నా వరి పంట దెబ్బతింది. ప్రభుత్వ సాయం వద్దు, వచ్చే పంట ఏది వేయాలి?';
+  const s1 = getAgriculturalAdviceWithMeta(s1Msg, switchHistory, { languageId: 'te' });
+  assert.equal(s1.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+  switchHistory.push({ question: s1Msg, answer: s1.text, intent: s1.intent, options: s1.options, collectedSummary: s1.collectedSummary });
+
+  const s2Msg = '3 ఎకరాలు, వర్షాధారం';
+  const s2 = getAgriculturalAdviceWithMeta(s2Msg, switchHistory, { languageId: 'te' });
+  switchHistory.push({ question: s2Msg, answer: s2.text, intent: s2.intent, options: s2.options, collectedSummary: s2.collectedSummary });
+
+  const s3SwitchMsg = 'వచ్చే పంట కాదు, నాకు ముందుగా పంట నష్టపరిహారం ఎలా పొందాలో చెప్పండి';
+  const s3 = getAgriculturalAdviceWithMeta(s3SwitchMsg, switchHistory, { languageId: 'te' });
+  assert.equal(s3.intent, INTENTS.CROP_LOSS_COMPENSATION);
+  assert.equal(s3.collectedSummary.district, 'Sri Sathya Sai');
+  assert.equal(s3.collectedSummary.mandal, 'Dharmavaram');
+  assert.equal(s3.collectedSummary.acres, '3 ఎకరాలు');
+  assert.equal(s3.collectedSummary.crop, 'వరి');
+
+  // 4. Priority 4 Location checks: confirmed location NOT overwritten by later bare "Anantapur", and clarification "Specify another mandal or village" -> "Kadiri" works cleanly
+  const preservedLoc = resolveAdministrativeLocation(
+    [
+      { question: 'My farm is in Guntur district.' },
+      { question: 'Also comparing with Anantapur.' },
+    ],
+    'en'
+  );
+  assert.equal(preservedLoc.resolved, true);
+  assert.equal(preservedLoc.isAnantapurAmbiguous, false);
+  assert.match(preservedLoc.displayLabel, /Guntur/i);
+
+  const clarifyThenKadiri = resolveAdministrativeLocation(
+    [
+      { question: 'Anantapur' },
+      { question: 'Specify another mandal or village' },
+      { question: 'Kadiri' },
+    ],
+    'en'
+  );
+  assert.equal(clarifyThenKadiri.resolved, true);
+  assert.equal(clarifyThenKadiri.district, 'Sri Sathya Sai');
+  assert.equal(clarifyThenKadiri.mandal, 'Kadiri');
+
+  // 5. Future-loss-only procedure queries in Tamil, Kannada, Malayalam, English & Telugu
+  const futureLossCases = {
+    en: 'If my next crop is also damaged in the future, what should I do?',
+    te: 'భవిష్యత్తులో వేరే పంట వేసినా నష్టం వస్తే నేనేం చేయాలి?',
+    ta: 'அடுத்த பயிர் எதிர்காலத்தில் சேதமானால் நான் என்ன செய்ய வேண்டும்?',
+    kn: 'ಮುಂದಿನ ಬೆಳೆ ಭವಿಷ್ಯದಲ್ಲಿ ಹಾನಿಯಾದರೆ ನಾನು ಏನು ಮಾಡಬೇಕು?',
+    ml: 'അടുത്ത വിള ഭാവിയിൽ നശിച്ചാൽ ഞാൻ എന്ത് ചെയ്യണം?',
+  };
+  for (const [langId, msg] of Object.entries(futureLossCases)) {
+    const res = getAgriculturalAdviceWithMeta(msg, [], { languageId: langId });
+    assert.equal(res.intent, INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING);
+    assert.match(res.text, /14447/);
+    assert.match(res.voiceText, e2eFlows[langId].scriptRegex);
+    if (langId !== 'en') {
+      assert.equal(englishExplanatoryLeakRegex.test(res.text), false);
+    }
+  }
 });

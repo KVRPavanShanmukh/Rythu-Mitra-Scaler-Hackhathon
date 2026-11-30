@@ -13,7 +13,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleTtsRequest } from './ttsHandler.js';
+import { handleTtsProvidersRequest, handleTtsRequest } from './ttsHandler.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const DEFAULT_DIST_DIR = resolve(__dirname, '..', 'dist');
@@ -87,9 +87,14 @@ export function createProductionServer({ distDir = DEFAULT_DIST_DIR } = {}) {
         JSON.stringify({
           status: 'ok',
           service: 'rythu-mitra',
-          ttsProvider: process.env.TTS_PROVIDER || 'msedge-tts',
+          ttsProvider: process.env.TTS_PROVIDER || 'existing',
         })
       );
+      return;
+    }
+
+    if (pathname === '/api/tts/providers') {
+      await handleTtsProvidersRequest(req, res);
       return;
     }
 
@@ -174,7 +179,7 @@ if (isMainModule) {
   server.listen(port, host, () => {
     console.log(
       `Rythu Mitra server listening on http://${host}:${port} (TTS: ${
-        process.env.TTS_PROVIDER || 'msedge-tts'
+        process.env.TTS_PROVIDER || 'existing'
       })`
     );
   });

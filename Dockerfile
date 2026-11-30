@@ -28,6 +28,7 @@ COPY src/services/i18n/languageConfig.js ./src/services/i18n/languageConfig.js
 COPY src/services/tts/voiceRegistry.js ./src/services/tts/voiceRegistry.js
 COPY src/services/tts/speechFormatter.js ./src/services/tts/speechFormatter.js
 COPY src/services/tts/speechStyle.js ./src/services/tts/speechStyle.js
+COPY src/services/tts/agriculturalPronunciation.js ./src/services/tts/agriculturalPronunciation.js
 COPY src/utils/teluguSpeech.js ./src/utils/teluguSpeech.js
 
 RUN chown -R node:node /app

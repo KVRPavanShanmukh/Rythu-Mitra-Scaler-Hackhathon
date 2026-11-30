@@ -1,20 +1,48 @@
 /**
- * Multilingual Speech Text Preparation & Cohesive Response Segmentation.
+ * Multilingual Conversational Speech Text Preparation & Cohesive Segmentation.
  *
- * Improvements over earlier per-sentence chunking:
- * 1. Language-specific acronym expansions (`RSK`, `e-Crop`, `VRO`, `PMFBY`, `RTC`) stay
- *    strictly in the active language's native script rather than injecting English words into
- *    Tamil/Kannada/Malayalam speech.
- * 2. Preserves sentence-ending `?`/`!` without appending duplicate `.` (`?.`).
- * 3. Keeps short conversational replies (up to 480 chars) as ONE cohesive request so the
- *    neural TTS engine produces uninterrupted prosody, natural breath pauses, and one steady voice.
- * 4. Every segment carries immutable locked voice metadata (`languageId`, `locale`, `voiceId`, `gender`).
+ * Goals:
+ * - Separate concise spoken dialogue from longer screen text.
+ * - Strip URLs, internal IDs, markdown, and raw JSON artifacts cleanly.
+ * - Apply strictly language-specific agricultural pronunciation dictionaries (`en`, `te`, `ta`, `kn`, `ml`).
+ * - Shape natural conversational cadence and clause pauses without emitting broken SSML.
+ * - Keep spoken output cohesive inside a single request (`maxSegmentLength = 480`) and lock
+ *   immutable voice identity + prosody across all segments of the turn.
  */
 
 import { normalizeLanguageId } from '../i18n/languageConfig.js';
 import { prepareTeluguSpeechText } from '../../utils/teluguSpeech.js';
+import { applyLanguagePronunciation } from './agriculturalPronunciation.js';
 import { resolveSegmentProsody, SPEECH_STYLES } from './speechStyle.js';
 import { lockVoiceConfiguration } from './voiceRegistry.js';
+
+function shapeConversationalRhythm(text, lang) {
+  let shaped = text;
+
+  if (lang === 'en') {
+    shaped = shaped
+      .replace(/^(Hello|Hi|Welcome|Okay|Alright|First|Note|Please remember)(?!,)\s+/i, '$1, ')
+      .replace(/(Hello farmer|Welcome to Rythu Mitra)(?![,.!?])\s+/gi, '$1, ');
+  } else if (lang === 'ta') {
+    shaped = shaped.replace(/(வணக்கம் விவசாயி|சரி|முதலில்|கவனம்)(?!,)\s+/g, '$1, ');
+  } else if (lang === 'kn') {
+    shaped = shaped.replace(/(ನಮಸ್ಕಾರ ರೈತರೇ|ಸರಿ|ಮೊದಲು|ಎಚ್ಚರ)(?!,)\s+/g, '$1, ');
+  } else if (lang === 'ml') {
+    shaped = shaped.replace(/(നമസ്കാരം കർഷകനേ|ശരി|ആദ്യം|ശ്രദ്ധിക്കുക)(?!,)\s+/g, '$1, ');
+  }
+
+  return shaped
+    .replace(/[()]/g, ', ')
+    .replace(/[:;]/g, ', ')
+    .replace(/—|–/g, ', ')
+    .replace(/([.?!।])\s*\n+/g, '$1 ')
+    .replace(/\n+/g, '. ')
+    .replace(/([?!।])\.+/g, '$1')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/,{2,}/g, ',')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
 
 export function prepareSpeechText(rawText, languageId = 'en') {
   if (!rawText) return '';
@@ -29,78 +57,43 @@ export function prepareSpeechText(rawText, languageId = 'en') {
     .replace(/[•▪►]/g, ', ')
     .replace(/^\s*\d+\.\s*/gm, '');
 
-  if (lang === 'en') {
-    cleaned = cleaned
-      .replace(/\(?\s*RSK\s*\)?/gi, 'Rythu Seva Kendra')
-      .replace(/\(?\s*VRO\s*\)?/gi, 'Village Revenue Officer')
-      .replace(/\(?\s*MAO\s*\)?/gi, 'Mandal Agricultural Officer')
-      .replace(/\(?\s*PMFBY\s*\)?/gi, 'Pradhan Mantri Fasal Bima Yojana')
-      .replace(/\be-?Crop\b/gi, 'e Crop')
-      .replace(/\s*\/\s*/g, ' or ');
-  } else if (lang === 'ta') {
-    cleaned = cleaned
-      .replace(/\(?\s*(?:RSK|AEC)\s*\)?/gi, 'வேளாண் விரிவாக்க மையம்')
-      .replace(/\(?\s*VAO\s*\)?/gi, 'கிராம நிர்வாக அலுவலர்')
-      .replace(/\(?\s*PMFBY\s*\)?/gi, 'பயிர் காப்பீட்டுத் திட்டம்')
-      .replace(/\be-?Crop\b/gi, 'இ கிராப்')
-      .replace(/\s*\/\s*/g, ', ');
-  } else if (lang === 'kn') {
-    cleaned = cleaned
-      .replace(/\(?\s*RSK\s*\)?/gi, 'ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ')
-      .replace(/\(?\s*VA\s*\)?/gi, 'ಗ್ರಾಮ ಲೆಕ್ಕಿಗರು')
-      .replace(/\(?\s*RTC\s*\)?/gi, 'ಪಹಣಿ')
-      .replace(/\(?\s*PMFBY\s*\)?/gi, 'ಫಸಲ್ ಬಿಮಾ ಯೋಜನೆ')
-      .replace(/\be-?Crop\b/gi, 'ಇ ಕ್ರಾಪ್')
-      .replace(/\s*\/\s*/g, ', ');
-  } else if (lang === 'ml') {
-    cleaned = cleaned
-      .replace(/\(?\s*RSK\s*\)?/gi, 'കൃഷിഭവൻ')
-      .replace(/\(?\s*AIMS\s*\)?/gi, 'എയിംസ്')
-      .replace(/\(?\s*PMFBY\s*\)?/gi, 'ഫസൽ ബീമാ യോജന')
-      .replace(/\be-?Crop\b/gi, 'ഇ ക്രോപ്പ്')
-      .replace(/\s*\/\s*/g, ', ');
-  }
-
-  return cleaned
-    .replace(/[()]/g, ', ')
-    .replace(/([.?!।])\s*\n+/g, '$1 ')
-    .replace(/\n+/g, '. ')
-    .replace(/([?!।])\.+/g, '$1')
-    .replace(/\s*,\s*/g, ', ')
-    .replace(/,{2,}/g, ',')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
+  cleaned = applyLanguagePronunciation(cleaned, lang);
+  return shapeConversationalRhythm(cleaned, lang);
 }
 
+/**
+ * Strips URLs, portal domain parentheticals, internal turn/conversation IDs, markdown blocks,
+ * and raw UI prompts so only clean conversational facts and warnings remain for speech.
+ */
 export function sanitizeForSpokenOutput(rawText) {
   if (!rawText) return '';
 
-  const withoutUrls = String(rawText)
+  const withoutUrlsOrArtifacts = String(rawText)
+    .replace(/```[\s\S]*?```/g, ' ')
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/\bwww\.\S+/gi, '')
+    .replace(/\b(?:conv|qa|note|req)_[a-zA-Z0-9_-]+\b/g, '')
     .replace(
       /\((?:apagrisnet|pmfby|te\.vikaspedia|ta\.vikaspedia|kn\.vikaspedia|ml\.vikaspedia|vikaspedia|angrau|tnagrisnet|raitamitra|keralaagriculture|agritech\.tnau|kau\.in|agriwelfare|icar)[^)]*\)/gi,
       ''
     );
 
-  return withoutUrls.replace(/[ \t]{2,}/g, ' ').trim();
+  return withoutUrlsOrArtifacts.replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 export const sanitizeForSpokenTelugu = sanitizeForSpokenOutput;
 
 /**
- * Formats a concise conversational response into one unified block when under
- * `maxSegmentLength` (default 480 chars) so voice synthesis stays continuous and seamless.
- * If text exceeds `maxSegmentLength`, splits cleanly along sentence boundaries while locking
- * identical voice ID, locale, gender, and prosody across every chunk.
+ * Builds clean conversational text segments for synthesis (one cohesive block when <= 480 chars).
  */
 export function buildSpeechSegments(
   rawText,
   baseStyle = SPEECH_STYLES.FRIENDLY,
   languageId = 'en',
-  maxSegmentLength = 480
+  maxSegmentLength = 480,
+  providerKey = 'existing'
 ) {
-  const locked = lockVoiceConfiguration(languageId);
+  const locked = lockVoiceConfiguration(languageId, providerKey);
   const cleaned = sanitizeForSpokenOutput(rawText);
   if (!cleaned) return [];
 

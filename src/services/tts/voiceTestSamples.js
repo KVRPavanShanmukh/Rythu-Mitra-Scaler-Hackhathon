@@ -1,16 +1,18 @@
 /**
- * Neural Voice Testing Utilities, Multi-Sentence Samples, and Pronunciation Test Set.
+ * Neural Voice Comparison Utilities, Identical 3-Sentence Conversational Samples,
+ * and Multilingual Agricultural Pronunciation Test Set.
  *
- * Uses ONLY `/api/tts` (`createNeuralTtsProvider`) + `speechFormatter.js`
- * with an immutable `lockVoiceConfiguration` per playback session.
- * Never uses browser `SpeechSynthesis` fallback.
+ * - Preserves existing default voices on initial load (`existing` / `msedge-tts`).
+ * - Supports explicit comparison across `existing`, `sarvam`, and `google` via `/api/tts`.
+ * - Never triggers browser `SpeechSynthesis` fallback.
+ * - Reports actual server-returned provider, model, voice ID, language, latency, and fallback flag.
  */
 
 import { getLanguageConfig } from '../i18n/languageConfig.js';
 import { createNeuralTtsProvider } from './neuralTtsProvider.js';
 import { buildSpeechSegments } from './speechFormatter.js';
 import { SPEECH_STYLES } from './speechStyle.js';
-import { lockVoiceConfiguration } from './voiceRegistry.js';
+import { lockVoiceConfiguration, normalizeProviderKey } from './voiceRegistry.js';
 
 function createSampleEntry({
   languageId,
@@ -19,7 +21,9 @@ function createSampleEntry({
   sampleText,
 }) {
   const langCfg = getLanguageConfig(languageId);
-  const locked = lockVoiceConfiguration(languageId);
+  const locked = lockVoiceConfiguration(languageId, 'existing');
+  const sarvamLocked = lockVoiceConfiguration(languageId, 'sarvam');
+  const googleLocked = lockVoiceConfiguration(languageId, 'google');
 
   return {
     id: `voice-test-${languageId}`,
@@ -33,14 +37,37 @@ function createSampleEntry({
     gender: locked.gender,
     voiceId: locked.voiceName,
     providerName: locked.providerName,
+    providers: {
+      existing: {
+        providerName: locked.providerName,
+        model: locked.model,
+        voiceId: locked.voiceName,
+        gender: locked.gender,
+      },
+      sarvam: {
+        providerName: sarvamLocked.providerName,
+        model: sarvamLocked.model,
+        voiceId: sarvamLocked.voiceName,
+        gender: sarvamLocked.gender,
+        isCrossLanguagePersona: Boolean(sarvamLocked.isCrossLanguagePersona),
+      },
+      google: {
+        providerName: googleLocked.providerName,
+        model: googleLocked.model,
+        voiceId: googleLocked.voiceName,
+        gender: googleLocked.gender,
+      },
+    },
     style,
     sampleText,
   };
 }
 
 /**
- * Five native-language, 3+ sentence conversational agricultural samples (~8-12 seconds each).
- * Written naturally in each target language rather than literal English translations.
+ * Identical 3-sentence conversational sample per language (evaluated across all providers):
+ * Sentence 1: Friendly greeting
+ * Sentence 2: Practical agricultural explanation
+ * Sentence 3: Empathetic follow-up question
  */
 export const VOICE_TEST_SAMPLES = [
   createSampleEntry({
@@ -48,100 +75,92 @@ export const VOICE_TEST_SAMPLES = [
     speakerName: 'Neerja',
     style: SPEECH_STYLES.EMPATHETIC,
     sampleText:
-      'Hello farmer, welcome to Rythu Mitra. I am sorry the heavy rain flooded your paddy crop this week. Please visit your nearest Rythu Seva Kendra to check your e-Crop registration and crop insurance claim. Which village is your farm near?',
+      'Hello farmer, welcome to Rythu Mitra. When heavy rain leaves standing water around paddy or chilli crops, draining excess water early protects the roots before your Rythu Seva Kendra field inspection. I know sudden crop stress is worrying, so could you tell me which village your field is near?',
   }),
   createSampleEntry({
     languageId: 'te',
     speakerName: 'Shruti',
     style: SPEECH_STYLES.EMPATHETIC,
     sampleText:
-      'నమస్కారం రైతన్నా! భారీ వర్షాల వల్ల మీ వరి పంట దెబ్బతిందా? కంగారు పడకండి, ముందుగా మీ పొలం ఫోటోలు తీసి సమీప రైతు సేవా కేంద్రాన్ని కలవండి. మీ పంటకు ఈ-క్రాప్ మరియు పంట బీమా నమోదు ఉందో లేదో చెప్పగలరా?',
+      'నమస్కారం రైతన్నా, రైతు మిత్రకు స్వాగతం. భారీ వర్షాల వల్ల వరి లేదా మిర్చి పొలంలో నీరు నిలిస్తే, ముందుగా కాలువ ద్వారా నీరు బయటకు పంపి రైతు సేవా కేంద్రంలో ఈ-క్రాప్ మరియు పంట బీమా వివరాలను సరిచూసుకోవడం చాలా అవసరం. మీ పంట దెబ్బతిన్నందుకు బాధగా ఉంది, మీ పొలం ఏ గ్రామం దగ్గర ఉందో చెప్పగలరా?',
   }),
   createSampleEntry({
     languageId: 'ta',
     speakerName: 'Pallavi',
     style: SPEECH_STYLES.REASSURING,
     sampleText:
-      'வணக்கம் விவசாயி! கனமழையால் நெற்பயிர் சேதமானது கேட்க வருத்தமாக உள்ளது. உடனே வயலின் புகைப்படங்களை எடுத்து அருகிலுள்ள வேளாண் விரிவாக்க மையத்தில் பதிவு செய்யுங்கள். உங்கள் பயிருக்கு பயிர் காப்பீடு உள்ளதா?',
+      'வணக்கம் விவசாயி, ரைது மித்ராவுக்கு நல்வரவு. கனமழையால் நெற்பயிர் அல்லது மிளகாய் வயலில் தண்ணீர் தேங்கினால், முதலில் வடிகால் அமைத்து வேளாண் விரிவாக்க மையத்தில் e-Crop மற்றும் பயிர் காப்பீடு பதிவை உறுதிப்படுத்துவது நல்லது. இந்த மழை சேதம் உங்களுக்கு சிரமமாக இருக்கும், உங்கள் வயல் எந்த கிராமத்தில் உள்ளது என கூற முடியுமா?',
   }),
   createSampleEntry({
     languageId: 'kn',
     speakerName: 'Gagan',
-    style: SPEECH_STYLES.CAUTIOUS,
+    style: SPEECH_STYLES.EMPATHETIC,
     sampleText:
-      'ನಮಸ್ಕಾರ ರೈತರೇ! ಮಳೆಯಿಂದ ಭತ್ತ ಅಥವಾ ಮೆಣಸಿನಕಾಯಿ ಬೆಳೆ ಹಾನಿಯಾಗಿದ್ದರೆ ತಕ್ಷಣ ಹೊಲದ ಫೋಟೋ ತೆಗೆದಿಡಿ. ಪರಿಹಾರ ಮತ್ತು ಬೆಳೆ ವಿಮೆಗಾಗಿ ಸಮೀಪದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರವನ್ನು ಭೇಟಿ ಮಾಡಿ. ನಿಮ್ಮ ಬೆಳೆ ಸಮೀಕ್ಷೆ ದಾಖಲಾಗಿದೆಯೇ?',
+      'ನಮಸ್ಕಾರ ರೈತರೇ, ರೈತ ಮಿತ್ರಕ್ಕೆ ಸ್ವಾಗತ. ಭಾರಿ ಮಳೆಯಿಂದ ಭತ್ತ ಅಥವಾ ಮೆಣಸಿನಕಾಯಿ ಹೊಲದಲ್ಲಿ ನೀರು ನಿಂತರೆ, ಮೊದಲು ಬಸಿಗಾಲುವೆ ಮೂಲಕ ನೀರು ಹೊರಹಾಕಿ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರದಲ್ಲಿ ಬೆಳೆ ವಿಮೆ ಹಾಗೂ ಪರಿಹಾರ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸುವುದು ಮುಖ್ಯ. ಬೆಳೆ ಹಾನಿಯಿಂದ ನಿಮಗೆ ತೊಂದರೆಯಾಗಿರುವುದು ನನಗೆ ಅರ್ಥವಾಗುತ್ತದೆ, ನಿಮ್ಮ ಹೊಲ ಯಾವ ಗ್ರಾಮದ ಹತ್ತಿರ ಇದೆ?',
   }),
   createSampleEntry({
     languageId: 'ml',
     speakerName: 'Midhun',
-    style: SPEECH_STYLES.FRIENDLY,
+    style: SPEECH_STYLES.EMPATHETIC,
     sampleText:
-      'നമസ്കാരം കർഷകനേ! കനത്ത മഴ കാരണം പാടത്ത് വെള്ളം കയറിയെങ്കിൽ ഉടൻ ഒഴുക്കിക്കളയാൻ നോക്കൂ. നഷ്ടപരിഹാര സഹായത്തിനായി പാടത്തിന്റെ ഫോട്ടോ എടുത്ത് കൃഷിഭവനിൽ അറിയിക്കണം. നിങ്ങളുടെ നെൽകൃഷിക്ക് ഇൻഷുറൻസ് ഉണ്ടോ?',
+      'നമസ്കാരം കർഷകനേ, റൈതു മിത്രയിലേക്ക് സ്വാഗതം. കനത്ത മഴയിൽ നെൽകൃഷി അല്ലെങ്കിൽ പച്ചമുളക് പാടത്ത് വെള്ളം കയറിയാൽ, ആദ്യം നീർവാർച്ച ഉറപ്പാക്കി കൃഷിഭവനിൽ വിള ഇൻഷുറൻസും നഷ്ടപരിഹാര രേഖകളും പരിശോധിക്കണം. പെട്ടെന്നുണ്ടായ ഈ വിളനാശം ബുദ്ധിമുട്ടായിരിക്കും, നിങ്ങളുടെ കൃഷിയിടം ഏത് ഗ്രാമത്തിനടുത്താണ്?',
   }),
 ];
 
 /**
- * Systematic Pronunciation Test Set covering all 8 requested agricultural domains
- * across English, Telugu, Tamil, Kannada, and Malayalam.
+ * Agricultural Pronunciation Test Set covering:
+ * Paddy, Rice, Cotton, Chilli, Groundnut, Maize, Fertilizer, Urea, DAP, NPK,
+ * Soil testing, Irrigation, Pesticide, Fungicide, Crop disease, Compensation,
+ * Farmer ID, Rythu Bharosa, and Agricultural Officer across all 5 languages.
  */
 export const PRONUNCIATION_TEST_CASES = {
   en: {
-    crops: 'Paddy, chilli, cotton, maize, and groundnut need timely drainage.',
-    agriTerms: 'Spray 10 ml per litre only after leaf inspection.',
-    rainFlood: 'Heavy rain and cyclone waterlogging affected two acres.',
-    compensation: 'Crop loss compensation requires field verification.',
-    eCrop: 'Confirm your e-Crop entry before filing a claim.',
-    insurance: 'Check PMFBY crop insurance coverage status.',
-    localService: 'Visit your RSK, MAO, or VRO today.',
+    crops: 'Paddy, rice, cotton, chilli, groundnut, and maize need timely drainage.',
+    nutrients: 'Base fertilizer, Urea, DAP, and NPK on local soil testing results.',
+    agriTerms: 'Confirm irrigation timing before asking about any pesticide or fungicide.',
+    diseaseComp: 'Report crop disease or heavy rain compensation with your Farmer ID.',
+    schemesOfficer: 'Verify Rythu Bharosa, PMFBY, and e-Crop via your MAO, RSK, or Agricultural Officer.',
     greeting: 'Hello farmer, let us check your field step by step.',
   },
   te: {
-    crops: 'వరి, మిర్చి, పత్తి, మొక్కజొన్న, వేరుశనగ పంటలను కాపాడుకోండి.',
-    agriTerms: 'పొలంలో కలుపు తీసి, నీటి కాలువలు శుభ్రం చేయండి.',
-    rainFlood: 'భారీ వర్షాలు, వరదల వల్ల పంట మునిగిపోయింది.',
-    compensation: 'పంట నష్టపరిహారం కోసం దరఖాస్తు వివరాలను తనిఖీ చేయండి.',
-    eCrop: 'మీ పంట ఈ-క్రాప్‌లో సరిగ్గా నమోదై ఉందో చూడండి.',
-    insurance: 'పంట బీమా, పీఎంఎఫ్‌బీవై స్థితిని తెలుసుకోండి.',
-    localService: 'మా గ్రామం సమీపంలోని RSK లేదా VRO వద్దకు వెళ్ళండి.',
-    greeting: 'నమస్కారం రైతన్నా! మీ పంట సమస్య గురించి చెప్పండి.',
+    crops: 'వరి, బియ్యం, పత్తి, మిర్చి, వేరుశనగ, మొక్కజొన్న పంటలకు నీటి పారుదల ముఖ్యం.',
+    nutrients: 'మట్టి పరీక్ష తర్వాతే ఎరువులు, యూరియా, DAP, NPK మోతాదు నిర్ణయించండి.',
+    agriTerms: 'నీటి తడి మరియు పొలంలో 10 గ్రా. లేదా 5 మి.లీ. కొలతలు స్పష్టంగా చదవండి.',
+    diseaseComp: 'తెగులు, పురుగు మందు లేదా ఫంగిసైడ్ కోసం RSK మరియు MAO సలహా తీసుకోండి.',
+    schemesOfficer: 'మీ రైతు ఐడీతో రైతు భరోసా, పంట నష్టపరిహారం, ఈ-క్రాప్ తనిఖీ చేయండి.',
+    localService: 'మా గ్రామం సమీపంలోని RSK, VRO లేదా వ్యవసాయ అధికారి వద్దకు వెళ్ళండి.',
   },
   ta: {
-    crops: 'நெற்பயிர், மிளகாய், பருத்தி, மக்காச்சோளம், வேர்க்கடலை பாதுகாக்கவும்.',
-    agriTerms: 'வயலில் நீர் தேங்காமல் வடிகால் அமைக்கவும்.',
-    rainFlood: 'கனமழை மற்றும் வெள்ளத்தால் பயிர் சேதமடைந்துள்ளது.',
-    compensation: 'பயிர் இழப்பீடு மற்றும் நிவாரணப் பட்டியலில் பதிவு செய்யுங்கள்.',
-    eCrop: 'உங்கள் பயிர் விவரம் e-Crop மற்றும் அடங்கலில் உள்ளதா பாருங்கள்.',
-    insurance: 'PMFBY பயிர் காப்பீடு பதிவைச் சரிபார்க்கவும்.',
+    crops: 'நெற்பயிர், அரிசி, பருத்தி, மிளகாய், வேர்க்கடலை, மக்காச்சோளம் பாதுகாக்கவும்.',
+    nutrients: 'மண் பரிசோதனைக்கு பின் உரம், யூரியா, DAP, NPK பயன்படுத்துங்கள்.',
+    agriTerms: 'நீர்ப்பாசனம் மற்றும் பயிர் நோய் மேலாண்மை குறித்து கவனமாக இருங்கள்.',
+    diseaseComp: 'பூச்சிக்கொல்லி, பூஞ்சாணக் கொல்லி அளவுகளை வேளாண் அலுவலரிடம் கேளுங்கள்.',
+    schemesOfficer: 'உங்கள் விவசாயி எண், ரைது பரோசா, பயிர் இழப்பீடு மற்றும் e-Crop சரிபார்க்கவும்.',
     localService: 'அருகிலுள்ள RSK மையம் மற்றும் VAO அலுவலரை அணுகவும்.',
-    greeting: 'வணக்கம் விவசாயி! உங்கள் வயல் நிலைமையைக் கூறுங்கள்.',
   },
   kn: {
-    crops: 'ಭತ್ತ, ಮೆಣಸಿನಕಾಯಿ, ಹತ್ತಿ, ಮೆಕ್ಕೆಜೋಳ ಮತ್ತು ಶೇಂಗಾ ಬೆಳೆ ಆರೈಕೆ ಮಾಡಿ.',
-    agriTerms: 'ಹೊಲದಲ್ಲಿ ಕಳೆ ತೆಗೆದು ಸರಿಯಾದ ಒಳಚರಂಡಿ ಮಾಡಿರಿ.',
-    rainFlood: 'ಭಾರಿ ಮಳೆ ಮತ್ತು ನೆರೆಯಿಂದ ಬೆಳೆ ಹಾನಿಯಾಗಿದೆ.',
-    compensation: 'ಬೆಳೆ ನಷ್ಟ ಪರಿಹಾರಕ್ಕಾಗಿ ಅರ್ಜಿ ಸ್ಥಿತಿ ಪರಿಶೀಲಿಸಿ.',
-    eCrop: 'ನಿಮ್ಮ ಜಮೀನಿನ e-Crop ಮತ್ತು ಬೆಳೆ ಸಮೀಕ್ಷೆ ನೋಂದಣಿ ನೋಡಿ.',
-    insurance: 'PMFBY ಬೆಳೆ ವಿಮೆ ವಿವರವನ್ನು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
+    crops: 'ಭತ್ತ, ಅಕ್ಕಿ, ಹತ್ತಿ, ಮೆಣಸಿನಕಾಯಿ, ಶೇಂಗಾ, ಮೆಕ್ಕೆಜೋಳ ಬೆಳೆ ಆರೈಕೆ ಮಾಡಿ.',
+    nutrients: 'ಮಣ್ಣು ಪರೀಕ್ಷೆ ನಂತರ ಗೊಬ್ಬರ, ಯೂರಿಯಾ, DAP, NPK ಬಳಸುವುದು ಉತ್ತಮ.',
+    agriTerms: 'ನೀರಾವರಿ ಹಾಗೂ ಬೆಳೆ ರೋಗ ತಡೆಗೆ ತಜ್ಞರ ಸಲಹೆ ಪಡೆಯಿರಿ.',
+    diseaseComp: 'ಕೀಟನಾಶಕ, ಶಿಲೀಂಧ್ರನಾಶಕ ಬಗ್ಗೆ ಕೃಷಿ ಅಧಿಕಾರಿಯನ್ನು ಸಂಪರ್ಕಿಸಿ.',
+    schemesOfficer: 'ರೈತ ಐಡಿ, ರೈತ ಭರೋಸಾ, ಬೆಳೆ ಪರಿಹಾರ ಹಾಗೂ e-Crop ಪರಿಶೀಲಿಸಿ.',
     localService: 'ಸಮೀಪದ RSK, VA ಹಾಗೂ RTC ದಾಖಲೆ ಪರಿಶೀಲಿಸಿ.',
-    greeting: 'ನಮಸ್ಕಾರ ರೈತರೇ! ನಿಮ್ಮ ಹೊಲದ ಸಮಸ್ಯೆಯನ್ನು ತಿಳಿಸಿ.',
   },
   ml: {
-    crops: 'നെൽകൃഷി, പച്ചമുളക്, പരുത്തി, ചോളം, നിലക്കടല എന്നിവ ശ്രദ്ധിക്കുക.',
-    agriTerms: 'പാടത്ത് അമിത വെള്ളക്കെട്ട് ഒഴിവാക്കുക.',
-    rainFlood: 'കനത്ത മഴയും വെള്ളപ്പൊക്കവും കാരണം കൃഷി നശിച്ചു.',
-    compensation: 'വിളനാശ നഷ്ടപരിഹാര സഹായത്തിന് അപേക്ഷിക്കാം.',
-    eCrop: 'e-Crop അല്ലെങ്കിൽ AIMS പോർട്ടലിൽ രജിസ്ട്രേഷൻ പരിശോധിക്കുക.',
-    insurance: 'PMFBY വിള ഇൻഷുറൻസ് സ്റ്റാറ്റസ് നോക്കുക.',
-    localService: 'അടുത്തുള്ള കൃഷിഭവൻ അല്ലെങ്കിൽ RSK സന്ദർശിക്കുക.',
-    greeting: 'നമസ്കാരം കർഷകനേ! നിങ്ങളുടെ കൃഷി സംശയം പറയൂ.',
+    crops: 'നെൽകൃഷി, അരി, പരുത്തി, പച്ചമുളക്, നിലക്കടല, ചോളം എന്നിവ ശ്രദ്ധിക്കുക.',
+    nutrients: 'മണ്ണ് പരിശോധനയ്ക്ക് ശേഷം വളം, യൂറിയ, DAP, NPK എന്നിവ നൽകുക.',
+    agriTerms: 'ജലസേചനം, വിള രോഗം എന്നിവയ്ക്ക് കൃഷി ഓഫീസറുടെ സഹായം തേടുക.',
+    diseaseComp: 'കീടനാശിനി, കുമിൾനാശിനി അളവുകൾ കൃഷിഭവനിൽ ചോദിച്ചറിയുക.',
+    schemesOfficer: 'കർഷക ഐഡി, റൈതു ഭരോസ, നഷ്ടപരിഹാരം, e-Crop എന്നിവ പരിശോധിക്കുക.',
+    localService: 'അടുത്തുള്ള കൃഷിഭവൻ, AIMS അല്ലെങ്കിൽ RSK സന്ദർശിക്കുക.',
   },
 };
 
 /**
- * Neural-only playback controller for Voice Testing cards.
- * - Locks one immutable `voiceConfiguration` per playback session.
- * - Fetches all segments upfront and verifies returned `/api/tts` metadata headers.
- * - Never triggers browser TTS fallback and prevents overlapping playback.
+ * Neural-only comparison player for Voice Testing cards.
+ * - Supports selecting `existing`, `sarvam`, or `google` per playback click.
+ * - Never falls back to browser SpeechSynthesis.
+ * - Measures real request latency and reports actual server headers.
  */
 export function createNeuralOnlyTestPlayer({
   neuralProvider = createNeuralTtsProvider(),
@@ -182,17 +201,20 @@ export function createNeuralOnlyTestPlayer({
     });
   };
 
-  const playSample = async (sample) => {
+  const playSample = async (sample, { providerKey = 'existing' } = {}) => {
     if (!sample) return;
 
     stop();
     const sessionId = sessionCounter;
-    const lockedVoice = lockVoiceConfiguration(sample.languageId);
+    const requestedProvider = normalizeProviderKey(providerKey);
+    const lockedVoice = lockVoiceConfiguration(sample.languageId, requestedProvider);
 
     const segments = buildSpeechSegments(
       sample.sampleText,
       sample.style,
-      lockedVoice.languageId
+      lockedVoice.languageId,
+      480,
+      requestedProvider
     );
     if (segments.length === 0) return;
 
@@ -202,12 +224,15 @@ export function createNeuralOnlyTestPlayer({
       errorById: { [sample.id]: null },
     });
 
+    const startWallMs = Date.now();
     let payloads;
     try {
       payloads = await Promise.all(
         segments.map((seg) =>
           neuralProvider.fetchAudioPayload
-            ? neuralProvider.fetchAudioPayload(seg, lockedVoice)
+            ? neuralProvider.fetchAudioPayload(seg, lockedVoice, {
+                provider: requestedProvider,
+              })
             : neuralProvider
                 .fetchAudioBlob(seg, lockedVoice.languageId)
                 .then((blob) => ({
@@ -218,6 +243,10 @@ export function createNeuralOnlyTestPlayer({
                     locale: lockedVoice.locale,
                     gender: lockedVoice.gender,
                     provider: lockedVoice.providerName,
+                    providerKey: requestedProvider,
+                    model: lockedVoice.model,
+                    latencyMs: Date.now() - startWallMs,
+                    fallbackActivated: false,
                   },
                 }))
         )
@@ -233,7 +262,7 @@ export function createNeuralOnlyTestPlayer({
         errorById: {
           [sample.id]:
             err?.message ||
-            `Could not synthesize neural audio from /api/tts for ${lockedVoice.voiceName}.`,
+            `Could not synthesize audio from /api/tts using ${requestedProvider} for ${lockedVoice.languageId}.`,
         },
       });
       return;
@@ -250,6 +279,10 @@ export function createNeuralOnlyTestPlayer({
           locale: firstMeta.locale || lockedVoice.locale,
           gender: firstMeta.gender || lockedVoice.gender,
           provider: firstMeta.provider || lockedVoice.providerName,
+          providerKey: firstMeta.providerKey || requestedProvider,
+          model: firstMeta.model || lockedVoice.model || 'neural',
+          latencyMs: firstMeta.latencyMs ?? Date.now() - startWallMs,
+          fallbackActivated: Boolean(firstMeta.fallbackActivated),
           segmentCount: payloads.length,
         },
       },
@@ -319,22 +352,18 @@ export function createNeuralOnlyTestPlayer({
         await audio.play();
       } catch (err) {
         if (sessionId !== sessionCounter) return;
-        if (err?.name === 'AbortError') return;
-
         cleanupPlayback();
         onStateChange?.({
           playingId: null,
           loadingId: null,
           errorById: {
-            [sample.id]:
-              err?.message ||
-              `Audio playback failed for ${lockedVoice.voiceName}.`,
+            [sample.id]: err?.message || `Browser rejected audio playback.`,
           },
         });
       }
     };
 
-    await playSegment(0);
+    playSegment(0);
   };
 
   return {

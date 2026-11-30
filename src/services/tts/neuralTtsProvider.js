@@ -1,12 +1,14 @@
 /**
- * Language-Locked Neural TTS Provider calling `/api/tts`.
+ * Language-Locked Neural TTS Client Provider calling `/api/tts`.
  *
- * Uses one deterministic primary voice per language (`lockVoiceConfiguration`),
- * verifies returned voice metadata headers to detect unexpected mismatches,
- * and supports whole-response MP3 caching & cancellation.
+ * - Supports server-configured provider routing (`existing`, `sarvam`, `google`, `auto`)
+ *   and optional explicit provider comparison (`provider: 'existing' | 'sarvam' | 'google'`).
+ * - Validates returned voice, language, and provider metadata headers to reject
+ *   cross-language mismatches or silent identity drift.
+ * - Reports real request latency & fallback status cleanly to callers.
  */
 
-import { lockVoiceConfiguration } from './voiceRegistry.js';
+import { lockVoiceConfiguration, normalizeProviderKey } from './voiceRegistry.js';
 
 const MAX_BLOB_CACHE = 80;
 
@@ -15,16 +17,29 @@ export function createNeuralTtsProvider() {
   const inflightMap = new Map();
   const activeAbortControllers = new Set();
 
-  const makeCacheKey = (segment, lockedVoice) =>
-    `${lockedVoice.languageId}|${lockedVoice.voiceName}|${segment.text}|${segment.neuralRate}|${segment.neuralPitch}`;
+  const makeCacheKey = (segment, lockedVoice, providerOverride) =>
+    [
+      providerOverride || lockedVoice.providerKey || 'server',
+      lockedVoice.providerName || '',
+      lockedVoice.model || '',
+      lockedVoice.languageId,
+      lockedVoice.voiceName,
+      `style=${segment.style || ''},rate=${segment.neuralRate},pitch=${segment.neuralPitch},pace=${segment.sarvamPace || ''}`,
+      segment.text,
+    ].join('|');
 
-  const fetchAudioPayload = async (segment, languageOrLock = 'en') => {
+  const fetchAudioPayload = async (
+    segment,
+    languageOrLock = 'en',
+    { provider = null } = {}
+  ) => {
+    const providerKey = provider ? normalizeProviderKey(provider) : null;
     const lockedVoice =
       languageOrLock && typeof languageOrLock === 'object'
         ? languageOrLock
-        : lockVoiceConfiguration(languageOrLock);
+        : lockVoiceConfiguration(languageOrLock, providerKey || 'existing');
 
-    const key = makeCacheKey(segment, lockedVoice);
+    const key = makeCacheKey(segment, lockedVoice, providerKey);
 
     if (resultCache.has(key)) {
       return resultCache.get(key);
@@ -36,24 +51,38 @@ export function createNeuralTtsProvider() {
     const controller = new AbortController();
     activeAbortControllers.add(controller);
 
+    const startedAt = Date.now();
+
     const requestPromise = (async () => {
       try {
+        const payloadBody = {
+          text: segment.text,
+          languageId: lockedVoice.languageId,
+          locale: lockedVoice.locale,
+          voice: lockedVoice.voiceName,
+          rate: segment.neuralRate,
+          pitch: segment.neuralPitch,
+          ...(providerKey ? { provider: providerKey } : {}),
+        };
+
         const response = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: segment.text,
-            languageId: lockedVoice.languageId,
-            locale: lockedVoice.locale,
-            voice: lockedVoice.voiceName,
-            rate: segment.neuralRate,
-            pitch: segment.neuralPitch,
-          }),
+          body: JSON.stringify(payloadBody),
           signal: controller.signal,
         });
 
         if (!response.ok) {
-          throw new Error(`Neural TTS HTTP ${response.status}`);
+          let errMsg = `Neural TTS HTTP ${response.status}`;
+          try {
+            const errJson = await response.json();
+            if (errJson?.details || errJson?.error) {
+              errMsg = `${errMsg}: ${errJson.details || errJson.error}`;
+            }
+          } catch {
+            // Preserve HTTP status error if body isn't JSON
+          }
+          throw new Error(errMsg);
         }
 
         const returnedVoice = response.headers?.get?.('X-Rythu-Tts-Voice') || '';
@@ -61,9 +90,43 @@ export function createNeuralTtsProvider() {
         const returnedLocale = response.headers?.get?.('X-Rythu-Tts-Locale') || '';
         const returnedGender = response.headers?.get?.('X-Rythu-Tts-Gender') || '';
         const returnedProvider =
-          response.headers?.get?.('X-Rythu-Tts-Provider') || 'msedge-tts';
+          response.headers?.get?.('X-Rythu-Tts-Provider') ||
+          lockedVoice.providerName ||
+          'msedge-tts';
+        const returnedProviderKey =
+          response.headers?.get?.('X-Rythu-Tts-Provider-Key') || '';
+        const returnedModel =
+          response.headers?.get?.('X-Rythu-Tts-Model') || lockedVoice.model || 'neural-edge';
+        const serverLatencyMs = Number(
+          response.headers?.get?.('X-Rythu-Tts-Latency-Ms')
+        );
+        const fallbackActivated =
+          response.headers?.get?.('X-Rythu-Tts-Fallback') === 'true';
 
-        if (returnedVoice && returnedVoice !== lockedVoice.voiceName) {
+        if (returnedLang && returnedLang !== lockedVoice.languageId) {
+          throw new Error(
+            `Language mismatch: expected ${lockedVoice.languageId}, got ${returnedLang}`
+          );
+        }
+
+        // Verify voice lock against expected provider voice whenever using default `existing`
+        // provider or when an explicit provider override was requested.
+        const isExistingOrExplicit =
+          !returnedProviderKey ||
+          returnedProviderKey === 'existing' ||
+          Boolean(providerKey);
+
+        if (providerKey && returnedProviderKey && returnedProviderKey !== providerKey) {
+          throw new Error(
+            `Provider mismatch: expected ${providerKey}, got ${returnedProviderKey}`
+          );
+        }
+
+        if (
+          isExistingOrExplicit &&
+          returnedVoice &&
+          returnedVoice !== lockedVoice.voiceName
+        ) {
           throw new Error(
             `Voice identity mismatch: expected ${lockedVoice.voiceName}, got ${returnedVoice}`
           );
@@ -74,6 +137,8 @@ export function createNeuralTtsProvider() {
           throw new Error('Empty neural TTS audio response');
         }
 
+        const roundTripMs = Date.now() - startedAt;
+
         const payload = {
           blob,
           meta: {
@@ -82,6 +147,11 @@ export function createNeuralTtsProvider() {
             locale: returnedLocale || lockedVoice.locale,
             gender: returnedGender || lockedVoice.gender,
             provider: returnedProvider,
+            providerKey: returnedProviderKey || providerKey || lockedVoice.providerKey,
+            model: returnedModel,
+            latencyMs: Number.isFinite(serverLatencyMs) ? serverLatencyMs : roundTripMs,
+            roundTripMs,
+            fallbackActivated,
           },
         };
 
@@ -101,14 +171,22 @@ export function createNeuralTtsProvider() {
     return requestPromise;
   };
 
-  const fetchAudioBlob = async (segment, languageOrLock = 'en') => {
-    const payload = await fetchAudioPayload(segment, languageOrLock);
+  const fetchProvidersSummary = async () => {
+    const response = await fetch('/api/tts/providers', { method: 'GET' });
+    if (!response.ok) {
+      throw new Error(`Provider status check HTTP ${response.status}`);
+    }
+    return response.json();
+  };
+
+  const fetchAudioBlob = async (segment, languageOrLock = 'en', opts = {}) => {
+    const payload = await fetchAudioPayload(segment, languageOrLock, opts);
     return payload.blob;
   };
 
-  const prefetch = (segment, languageOrLock = 'en') => {
+  const prefetch = (segment, languageOrLock = 'en', opts = {}) => {
     if (!segment?.text) return;
-    fetchAudioPayload(segment, languageOrLock).catch(() => {
+    fetchAudioPayload(segment, languageOrLock, opts).catch(() => {
       // Prefetch errors are handled during active playback setup
     });
   };
@@ -124,6 +202,7 @@ export function createNeuralTtsProvider() {
     id: 'neural',
     fetchAudioPayload,
     fetchAudioBlob,
+    fetchProvidersSummary,
     prefetch,
     abortAll,
   };
