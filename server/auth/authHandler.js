@@ -1,29 +1,37 @@
 /**
- * Farmer Authentication HTTP Handler for Rythu Mitra.
+ * Farmer Authentication HTTP Handler for Rythu Mitra (Supabase PostgreSQL).
  *
  * Implements:
- *   POST /api/auth/register   — register a new farmer with MongoDB
- *   POST /api/auth/question   — fetch the stored security question for a Rythu ID
- *   POST /api/auth/login      — verify answer and issue a session token
- *   POST /api/auth/logout     — destroy the active session
- *   GET  /api/farmer/profile  — return authenticated farmer profile (no hash)
- *   PUT  /api/farmer/profile  — update profile fields (history, notes, region, etc.)
+ *   POST /api/auth/register   — register a new farmer in PostgreSQL
+ *   POST /api/auth/question   — fetch stored security question for a Rythu ID
+ *   POST /api/auth/login      — verify answer, issue a persistent session token
+ *   POST /api/auth/logout     — revoke session in PostgreSQL
+ *   GET  /api/farmer/profile  — return authenticated farmer profile with notes & history
+ *   PUT  /api/farmer/profile  — update profile fields (history, notes, region, language, name)
  *
  * Security properties:
  * - Never returns securityAnswerHash in any response.
- * - Non-enumerating: question and login endpoints return the same generic error
- *   whether the ID is unknown or the answer is wrong.
- * - Server-side rate limiting: 5 attempts → 2-minute lockout (stored in MongoDB).
- * - Input validation on every endpoint.
- * - If MongoDB is unavailable, returns 503 with MONGODB_UNAVAILABLE — never
- *   pretends localStorage auth replaces MongoDB auth.
+ * - Non-enumerating: question and login endpoints return generic errors so IDs/answers are not leaked.
+ * - Server-side rate limiting: 5 attempts -> 2-minute lockout (persisted in PostgreSQL).
+ * - Persistent sessions: SHA-256 token hash stored in PostgreSQL `farmer_sessions` (survives restarts).
+ * - Input validation and size limits on every endpoint.
+ * - Returns HTTP 503 DATABASE_UNAVAILABLE when database is unconfigured.
  */
 
 import {
-  connectToDatabase,
-  isMongoDbConfigured,
-} from '../db/connection.js';
-import { Farmer } from '../db/farmerModel.js';
+  isPostgresConfigured,
+  connectAndInitialize,
+  findFarmerByRythuId,
+  checkRythuIdExists,
+  createFarmer,
+  updateFarmerProfile,
+  recordFailedAttempt,
+  clearFailedAttempts,
+  createDbSession,
+  validateDbSession,
+  revokeDbSession,
+  getFullFarmerProfile,
+} from '../db/postgres.js';
 import {
   hashSecurityAnswer,
   verifySecurityAnswer,
@@ -32,12 +40,7 @@ import {
   MAX_AUTH_ATTEMPTS,
   LOCKOUT_DURATION_MS,
 } from './serverCrypto.js';
-import {
-  createSession,
-  validateSession,
-  destroySession,
-  extractBearerToken,
-} from './sessionStore.js';
+import { extractBearerToken } from './sessionStore.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -76,7 +79,7 @@ function isValidRythuId(id) {
 }
 
 /**
- * Generates a unique 5–6 digit Rythu ID not already taken in MongoDB.
+ * Generates a unique 5–6 digit Rythu ID not already taken in PostgreSQL.
  */
 async function generateUniqueRythuId() {
   for (let attempt = 0; attempt < 500; attempt++) {
@@ -84,14 +87,14 @@ async function generateUniqueRythuId() {
     const min = useSixDigits ? 100000 : 10000;
     const max = useSixDigits ? 999999 : 99999;
     const candidate = String(Math.floor(min + Math.random() * (max - min + 1)));
-    const exists = await Farmer.exists({ rythuId: candidate });
+    const exists = await checkRythuIdExists(candidate);
     if (!exists) return candidate;
   }
   throw new Error('Could not generate a unique Farmer ID after 500 attempts.');
 }
 
-/** Checks server-side lockout from MongoDB. */
-async function checkLockout(farmer) {
+/** Checks server-side lockout from PostgreSQL. */
+function checkLockout(farmer) {
   if (!farmer) return false;
   if (farmer.lockedUntil && farmer.lockedUntil > new Date()) {
     const remaining = Math.ceil((farmer.lockedUntil - Date.now()) / 1000);
@@ -100,42 +103,27 @@ async function checkLockout(farmer) {
   return false;
 }
 
-/** Increments failed auth attempts; applies lockout if threshold reached. */
-async function recordFailedAttempt(rythuId) {
-  const doc = await Farmer.findOne({ rythuId }).select('+authAttempts +lockedUntil');
-  if (!doc) return;
-  const next = (doc.authAttempts || 0) + 1;
-  const update = {
-    authAttempts: next,
-    lockedUntil: next >= MAX_AUTH_ATTEMPTS ? new Date(Date.now() + LOCKOUT_DURATION_MS) : null,
-  };
-  await Farmer.updateOne({ rythuId }, { $set: update });
-}
-
-/** Clears failed attempt counter on successful login. */
-async function clearFailedAttempts(rythuId) {
-  await Farmer.updateOne({ rythuId }, { $set: { authAttempts: 0, lockedUntil: null } });
-}
-
 /** Checks DB connectivity and returns 503 if not configured/connected. */
 async function ensureDbConnected(res) {
-  if (!isMongoDbConfigured()) {
+  if (!isPostgresConfigured()) {
     jsonResponse(res, 503, {
       error: 'Database authentication is not configured.',
-      code: 'MONGODB_UNAVAILABLE',
-      details: 'Set MONGODB_URI in your server environment to enable MongoDB-backed farmer accounts.',
+      code: 'DATABASE_UNAVAILABLE',
+      fallbackCode: 'MONGODB_UNAVAILABLE',
+      details: 'Set DATABASE_URL or SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY to enable database-backed farmer accounts.',
     });
     return false;
   }
   try {
-    await connectToDatabase();
+    await connectAndInitialize();
     return true;
   } catch (err) {
-    console.error('[Rythu Mitra Auth] MongoDB connection failed:', err.message);
+    console.error('[Rythu Mitra Auth] Database connection failed:', err.message);
     jsonResponse(res, 503, {
       error: 'Database authentication is temporarily unavailable.',
-      code: 'MONGODB_UNAVAILABLE',
-      details: 'Could not connect to the farmer database. Please try again shortly.',
+      code: 'DATABASE_UNAVAILABLE',
+      fallbackCode: 'MONGODB_UNAVAILABLE',
+      details: 'Could not connect to Supabase PostgreSQL database. Please try again shortly.',
     });
     return false;
   }
@@ -165,7 +153,6 @@ export async function handleRegister(req, res) {
     region = {},
   } = body;
 
-  // Validate security question text (original language, not a key)
   const cleanQuestion = typeof securityQuestion === 'string' ? securityQuestion.trim() : '';
   if (!cleanQuestion || cleanQuestion.length < 2) {
     return jsonResponse(res, 400, {
@@ -180,7 +167,6 @@ export async function handleRegister(req, res) {
     });
   }
 
-  // Determine Rythu ID
   let rythuId;
   const requestedId = typeof customId === 'string' ? customId.trim() : '';
   let reassignedFrom = null;
@@ -193,7 +179,7 @@ export async function handleRegister(req, res) {
           code: 'INVALID_ID',
         });
       }
-      const taken = await Farmer.exists({ rythuId: requestedId });
+      const taken = await checkRythuIdExists(requestedId);
       if (taken) {
         reassignedFrom = requestedId;
         rythuId = await generateUniqueRythuId();
@@ -208,7 +194,7 @@ export async function handleRegister(req, res) {
     const validLanguages = ['en', 'te', 'ta', 'kn', 'ml'];
     const safeLang = validLanguages.includes(languageId) ? languageId : 'en';
 
-    const farmer = new Farmer({
+    const farmer = await createFarmer({
       rythuId,
       farmerName: (farmerName || '').trim().slice(0, 120),
       languageId: safeLang,
@@ -222,24 +208,24 @@ export async function handleRegister(req, res) {
         slangId: region?.slangId || '',
         slangLabel: region?.slangLabel || '',
       },
-      history: [],
-      notes: [],
     });
 
-    await farmer.save();
-
     const token = generateSessionToken();
-    createSession(rythuId, token);
+    await createDbSession(farmer.dbId, token);
 
     return jsonResponse(res, 201, {
       rythuId,
       reassignedFrom,
       sessionToken: token,
-      farmer: farmer.toJSON(),
+      farmer: {
+        ...farmer,
+        notes: [],
+        history: [],
+      },
     });
   } catch (err) {
-    if (err.code === 11000) {
-      // Duplicate key race (generateUniqueRythuId collision)
+    if (err.code === '23505') {
+      // Postgres unique violation
       return jsonResponse(res, 409, {
         error: 'That Farmer ID is already taken. Please try again.',
         code: 'DUPLICATE_ID',
@@ -255,8 +241,6 @@ export async function handleRegister(req, res) {
 
 // ---------------------------------------------------------------------------
 // POST /api/auth/question
-// Returns the stored security question for a given Rythu ID.
-// Does NOT confirm whether the ID exists (generic error on unknown IDs).
 // ---------------------------------------------------------------------------
 export async function handleGetQuestion(req, res) {
   if (!(await ensureDbConnected(res))) return;
@@ -277,13 +261,8 @@ export async function handleGetQuestion(req, res) {
   }
 
   try {
-    // Select only public question fields — never securityAnswerHash
-    const farmer = await Farmer.findOne({ rythuId }).select(
-      'rythuId securityQuestion securityQuestionKey securityQuestionLanguage languageId'
-    );
-
+    const farmer = await findFarmerByRythuId(rythuId, { selectSensitive: false });
     if (!farmer) {
-      // Generic error — do not reveal whether ID exists
       return jsonResponse(res, 404, {
         error: 'Farmer ID not found. Please check your ID or register.',
         code: 'NOT_FOUND',
@@ -336,13 +315,10 @@ export async function handleLogin(req, res) {
   }
 
   try {
-    // Load record with private fields needed for auth
-    const farmer = await Farmer.findOne({ rythuId }).select(
-      '+securityAnswerHash +authAttempts +lockedUntil'
-    );
+    const farmer = await findFarmerByRythuId(rythuId, { selectSensitive: true });
 
-    // Check lockout first
-    const lockout = await checkLockout(farmer);
+    // Lockout check
+    const lockout = checkLockout(farmer);
     if (lockout) {
       return jsonResponse(res, 429, {
         error: 'Too many incorrect attempts. Please wait before trying again.',
@@ -351,13 +327,12 @@ export async function handleLogin(req, res) {
       });
     }
 
-    // Uniform check: same error whether ID unknown or answer wrong
     const answerMatches = farmer
       ? await verifySecurityAnswer(securityAnswer, farmer.securityAnswerHash)
       : false;
 
     if (!farmer || !answerMatches) {
-      if (farmer) await recordFailedAttempt(rythuId);
+      if (farmer) await recordFailedAttempt(rythuId, MAX_AUTH_ATTEMPTS, LOCKOUT_DURATION_MS);
       return jsonResponse(res, 401, {
         error: 'Verification failed. Please check your Farmer ID and security answer.',
         code: 'AUTH_FAILED',
@@ -367,14 +342,13 @@ export async function handleLogin(req, res) {
     await clearFailedAttempts(rythuId);
 
     const token = generateSessionToken();
-    createSession(rythuId, token);
+    await createDbSession(farmer.dbId, token);
 
-    // Load full profile without sensitive fields
-    const safeProfile = await Farmer.findOne({ rythuId });
+    const safeProfile = await getFullFarmerProfile(rythuId);
 
     return jsonResponse(res, 200, {
       sessionToken: token,
-      farmer: safeProfile.toJSON(),
+      farmer: safeProfile,
     });
   } catch (err) {
     console.error('[Rythu Mitra Auth] Login error:', err.message);
@@ -390,7 +364,13 @@ export async function handleLogin(req, res) {
 // ---------------------------------------------------------------------------
 export async function handleLogout(req, res) {
   const token = extractBearerToken(req.headers['authorization']);
-  if (token) destroySession(token);
+  if (token) {
+    try {
+      await revokeDbSession(token);
+    } catch {
+      // Best-effort
+    }
+  }
   return jsonResponse(res, 200, { ok: true });
 }
 
@@ -399,8 +379,7 @@ export async function handleLogout(req, res) {
 // ---------------------------------------------------------------------------
 export async function handleGetProfile(req, res) {
   const token = extractBearerToken(req.headers['authorization']);
-  const rythuId = validateSession(token);
-  if (!rythuId) {
+  if (!token) {
     return jsonResponse(res, 401, {
       error: 'Authentication required.',
       code: 'UNAUTHORIZED',
@@ -410,14 +389,23 @@ export async function handleGetProfile(req, res) {
   if (!(await ensureDbConnected(res))) return;
 
   try {
-    const farmer = await Farmer.findOne({ rythuId });
+    const session = await validateDbSession(token);
+    if (!session || !session.rythuId) {
+      return jsonResponse(res, 401, {
+        error: 'Authentication required.',
+        code: 'UNAUTHORIZED',
+      });
+    }
+
+    const farmer = await getFullFarmerProfile(session.rythuId);
     if (!farmer) {
       return jsonResponse(res, 404, {
         error: 'Farmer profile not found.',
         code: 'NOT_FOUND',
       });
     }
-    return jsonResponse(res, 200, { farmer: farmer.toJSON() });
+
+    return jsonResponse(res, 200, { farmer });
   } catch (err) {
     console.error('[Rythu Mitra Auth] GetProfile error:', err.message);
     return jsonResponse(res, 500, {
@@ -429,12 +417,10 @@ export async function handleGetProfile(req, res) {
 
 // ---------------------------------------------------------------------------
 // PUT /api/farmer/profile
-// Updates mutable fields: history, notes, region, languageId, farmerName.
 // ---------------------------------------------------------------------------
 export async function handleUpdateProfile(req, res) {
   const token = extractBearerToken(req.headers['authorization']);
-  const rythuId = validateSession(token);
-  if (!rythuId) {
+  if (!token) {
     return jsonResponse(res, 401, {
       error: 'Authentication required.',
       code: 'UNAUTHORIZED',
@@ -443,31 +429,36 @@ export async function handleUpdateProfile(req, res) {
 
   if (!(await ensureDbConnected(res))) return;
 
-  let body;
   try {
-    body = await readJsonBody(req);
-  } catch {
-    return jsonResponse(res, 400, { error: 'Invalid request body.', code: 'INVALID_BODY' });
-  }
+    const session = await validateDbSession(token);
+    if (!session || !session.rythuId) {
+      return jsonResponse(res, 401, {
+        error: 'Authentication required.',
+        code: 'UNAUTHORIZED',
+      });
+    }
 
-  const allowedLangs = ['en', 'te', 'ta', 'kn', 'ml'];
-  const updates = {};
-  if (typeof body.farmerName === 'string') updates.farmerName = body.farmerName.trim().slice(0, 120);
-  if (allowedLangs.includes(body.languageId)) updates.languageId = body.languageId;
-  if (body.region && typeof body.region === 'object') updates.region = body.region;
-  if (Array.isArray(body.history)) updates.history = body.history.slice(0, 60);
-  if (Array.isArray(body.notes)) updates.notes = body.notes.slice(0, 120);
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      return jsonResponse(res, 400, { error: 'Invalid request body.', code: 'INVALID_BODY' });
+    }
 
-  try {
-    const farmer = await Farmer.findOneAndUpdate(
-      { rythuId },
-      { $set: updates },
-      { returnDocument: 'after', runValidators: true }
-    );
-    if (!farmer) {
+    const allowedLangs = ['en', 'te', 'ta', 'kn', 'ml'];
+    const updates = {};
+    if (typeof body.farmerName === 'string') updates.farmerName = body.farmerName.trim().slice(0, 120);
+    if (allowedLangs.includes(body.languageId)) updates.languageId = body.languageId;
+    if (body.region && typeof body.region === 'object') updates.region = body.region;
+    if (Array.isArray(body.history)) updates.history = body.history.slice(0, 60);
+    if (Array.isArray(body.notes)) updates.notes = body.notes.slice(0, 120);
+
+    const updated = await updateFarmerProfile(session.rythuId, updates);
+    if (!updated) {
       return jsonResponse(res, 404, { error: 'Farmer profile not found.', code: 'NOT_FOUND' });
     }
-    return jsonResponse(res, 200, { farmer: farmer.toJSON() });
+
+    return jsonResponse(res, 200, { farmer: updated });
   } catch (err) {
     console.error('[Rythu Mitra Auth] UpdateProfile error:', err.message);
     return jsonResponse(res, 500, {

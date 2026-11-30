@@ -104,3 +104,12 @@ export async function verifySecurityAnswer(rawAnswer, storedHash) {
 export function generateSessionToken() {
   return randomBytes(32).toString('hex');
 }
+
+/**
+ * Extracts a Bearer token from an Authorization header value.
+ */
+export function extractBearerToken(authHeader) {
+  if (!authHeader || typeof authHeader !== 'string') return null;
+  const match = authHeader.match(/^Bearer\s+([A-Fa-f0-9]{64})$/i);
+  return match ? match[1] : null;
+}

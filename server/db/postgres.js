@@ -1,0 +1,695 @@
+/**
+ * Supabase PostgreSQL Database & Repository Layer for Rythu Mitra.
+ *
+ * Supports:
+ * - PostgreSQL direct/pooler connection string via `DATABASE_URL` (using node-postgres `pg.Pool`).
+ * - Supabase REST API via `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (using `@supabase/supabase-js`).
+ *
+ * Properties:
+ * - Never exposes credentials or service-role keys to client.
+ * - Connection pooling with automatic reconnection.
+ * - Idempotent schema initialization on startup when using direct PostgreSQL.
+ * - Sanitized logging (redacts user:pass@ from logs).
+ */
+
+import { createHash } from 'node:crypto';
+import pg from 'pg';
+import { createClient } from '@supabase/supabase-js';
+
+// Auto-load root .env in Node runtime if present
+if (typeof process !== 'undefined' && typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile();
+  } catch {
+    // .env is optional; ignore when running in Docker or CI where env vars are injected directly
+  }
+}
+
+const { Pool } = pg;
+
+let _pool = null;
+let _supabaseClient = null;
+let _isConfigured = null;
+let _isSchemaInitialized = false;
+
+/**
+ * Returns true if PostgreSQL/Supabase credentials are configured in the environment.
+ */
+export function isPostgresConfigured(env = process.env) {
+  const dbUrl = (env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DB_URL || '').trim();
+  if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
+    return true;
+  }
+  const sbUrl = (env.SUPABASE_URL || '').trim();
+  const sbKey = (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_KEY || '').trim();
+  return Boolean(sbUrl && sbKey && sbUrl.startsWith('https://'));
+}
+
+/**
+ * Gets or creates the PostgreSQL connection pool or Supabase client.
+ */
+export function getDbClient(env = process.env) {
+  const dbUrl = (env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DB_URL || '').trim();
+  if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
+    if (!_pool) {
+      const isLocalhost = dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1');
+      _pool = new Pool({
+        connectionString: dbUrl,
+        ssl: isLocalhost ? false : { rejectUnauthorized: false },
+        max: 10,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 8000,
+      });
+
+      _pool.on('error', (err) => {
+        console.error('[Rythu Mitra DB] Unexpected error on idle client:', err.message);
+      });
+    }
+    return { type: 'pg', client: _pool };
+  }
+
+  const sbUrl = (env.SUPABASE_URL || '').trim();
+  const sbKey = (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_KEY || '').trim();
+  if (sbUrl && sbKey) {
+    if (!_supabaseClient) {
+      _supabaseClient = createClient(sbUrl, sbKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+    }
+    return { type: 'supabase', client: _supabaseClient };
+  }
+
+  return { type: 'none', client: null };
+}
+
+/**
+ * Redacts database credentials from a connection string for safe logging.
+ */
+export function redactDatabaseUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  return url.replace(/:\/\/[^@]+@/, '://<credentials>@');
+}
+
+/**
+ * Ensures the database connection is ready and schema tables exist.
+ */
+export async function connectAndInitialize(env = process.env) {
+  if (!isPostgresConfigured(env)) {
+    throw new Error('Database is not configured. Set DATABASE_URL or SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY.');
+  }
+
+  const { type, client } = getDbClient(env);
+  if (type === 'pg') {
+    const rawUrl = env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DB_URL;
+    // Verify connectivity with a quick ping
+    const res = await client.query('SELECT 1 AS ready');
+    if (!res?.rows?.[0]?.ready) {
+      throw new Error('Database ping failed');
+    }
+
+    if (!_isSchemaInitialized) {
+      await ensureSchemaTables(client);
+      _isSchemaInitialized = true;
+    }
+
+    console.log('[Rythu Mitra DB] Connected to PostgreSQL:', redactDatabaseUrl(rawUrl));
+    return client;
+  }
+
+  if (type === 'supabase') {
+    // Quick test against Supabase PostgREST
+    const { error } = await client.from('farmers').select('id').limit(1);
+    if (error && error.code !== 'PGRST116' && !error.message.includes('0 rows')) {
+      // Table might not exist or auth failed
+      if (error.code === '42P01') {
+        throw new Error('Supabase tables missing. Please run supabase/migrations/20261130000000_initial_schema.sql in your Supabase SQL Editor.');
+      }
+      throw error;
+    }
+    console.log('[Rythu Mitra DB] Connected to Supabase PostgREST API:', env.SUPABASE_URL);
+    return client;
+  }
+
+  throw new Error('No valid database configuration found.');
+}
+
+/**
+ * Automatically creates all schema tables if using direct PostgreSQL.
+ */
+async function ensureSchemaTables(pool) {
+  const schemaSql = `
+    CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+    CREATE TABLE IF NOT EXISTS farmers (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      rythu_id VARCHAR(20) UNIQUE NOT NULL,
+      farmer_name TEXT DEFAULT '',
+      language_id VARCHAR(10) DEFAULT 'en',
+      security_question TEXT NOT NULL,
+      security_question_language VARCHAR(10) DEFAULT 'en',
+      security_question_key VARCHAR(100) DEFAULT '',
+      security_answer_hash JSONB NOT NULL,
+      region JSONB DEFAULT '{}'::jsonb,
+      auth_attempts INTEGER DEFAULT 0,
+      locked_until TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_farmers_rythu_id ON farmers (rythu_id);
+
+    CREATE TABLE IF NOT EXISTS farmer_sessions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      farmer_id UUID NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+      token_hash TEXT UNIQUE NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      last_used_at TIMESTAMPTZ DEFAULT NOW(),
+      revoked_at TIMESTAMPTZ
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_farmer_sessions_token_hash ON farmer_sessions (token_hash);
+    CREATE INDEX IF NOT EXISTS idx_farmer_sessions_farmer_id ON farmer_sessions (farmer_id);
+    CREATE INDEX IF NOT EXISTS idx_farmer_sessions_expires_at ON farmer_sessions (expires_at);
+
+    CREATE TABLE IF NOT EXISTS farmer_notes (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      farmer_id UUID NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+      content JSONB NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_farmer_notes_farmer_id ON farmer_notes (farmer_id);
+
+    CREATE TABLE IF NOT EXISTS farmer_conversations (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      farmer_id UUID NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+      content JSONB NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_farmer_conversations_farmer_id ON farmer_conversations (farmer_id);
+
+    CREATE TABLE IF NOT EXISTS farmer_migration_logs (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      source_type VARCHAR(50) NOT NULL,
+      record_id TEXT NOT NULL,
+      status VARCHAR(20) NOT NULL,
+      details JSONB,
+      migrated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_farmer_migration_logs_record ON farmer_migration_logs (source_type, record_id);
+  `;
+
+  await pool.query(schemaSql);
+}
+
+/**
+ * Computes a SHA-256 hash of a bearer session token.
+ * Only this hash is stored in PostgreSQL, never the plaintext token.
+ */
+export function hashSessionToken(rawToken) {
+  if (!rawToken || typeof rawToken !== 'string') return '';
+  return createHash('sha256').update(rawToken).digest('hex');
+}
+
+// =============================================================================
+// REPOSITORY LAYER (Unified between pg and Supabase PostgREST)
+// =============================================================================
+
+export async function findFarmerByRythuId(rythuId, { selectSensitive = false } = {}) {
+  const { type, client } = getDbClient();
+  const cleanId = (rythuId || '').trim();
+  if (!cleanId) return null;
+
+  if (type === 'pg') {
+    const res = await client.query('SELECT * FROM farmers WHERE rythu_id = $1 LIMIT 1', [cleanId]);
+    if (res.rows.length === 0) return null;
+    const row = res.rows[0];
+    return formatFarmerRecord(row, selectSensitive);
+  }
+
+  if (type === 'supabase') {
+    const { data, error } = await client.from('farmers').select('*').eq('rythu_id', cleanId).maybeSingle();
+    if (error || !data) return null;
+    return formatFarmerRecord(data, selectSensitive);
+  }
+
+  return null;
+}
+
+export async function checkRythuIdExists(rythuId) {
+  const cleanId = (rythuId || '').trim();
+  if (!cleanId) return false;
+  const { type, client } = getDbClient();
+
+  if (type === 'pg') {
+    const res = await client.query('SELECT id FROM farmers WHERE rythu_id = $1 LIMIT 1', [cleanId]);
+    return res.rows.length > 0;
+  }
+
+  if (type === 'supabase') {
+    const { data } = await client.from('farmers').select('id').eq('rythu_id', cleanId).maybeSingle();
+    return Boolean(data?.id);
+  }
+
+  return false;
+}
+
+export async function createFarmer(farmerData) {
+  const {
+    rythuId,
+    farmerName = '',
+    languageId = 'en',
+    securityQuestion,
+    securityQuestionLanguage = 'en',
+    securityQuestionKey = '',
+    securityAnswerHash,
+    region = {},
+  } = farmerData;
+
+  const { type, client } = getDbClient();
+
+  if (type === 'pg') {
+    const sql = `
+      INSERT INTO farmers (
+        rythu_id, farmer_name, language_id, security_question,
+        security_question_language, security_question_key,
+        security_answer_hash, region, auth_attempts, locked_until
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, NULL)
+      RETURNING *
+    `;
+    const params = [
+      rythuId,
+      farmerName,
+      languageId,
+      securityQuestion,
+      securityQuestionLanguage,
+      securityQuestionKey,
+      JSON.stringify(securityAnswerHash),
+      JSON.stringify(region),
+    ];
+    const res = await client.query(sql, params);
+    return formatFarmerRecord(res.rows[0], false);
+  }
+
+  if (type === 'supabase') {
+    const { data, error } = await client
+      .from('farmers')
+      .insert({
+        rythu_id: rythuId,
+        farmer_name: farmerName,
+        language_id: languageId,
+        security_question: securityQuestion,
+        security_question_language: securityQuestionLanguage,
+        security_question_key: securityQuestionKey,
+        security_answer_hash: securityAnswerHash,
+        region: region,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return formatFarmerRecord(data, false);
+  }
+
+  throw new Error('Database not connected');
+}
+
+export async function updateFarmerProfile(rythuId, updates) {
+  const { type, client } = getDbClient();
+  const cleanId = (rythuId || '').trim();
+
+  // Load existing farmer first
+  const existing = await findFarmerByRythuId(cleanId, { selectSensitive: false });
+  if (!existing) return null;
+
+  if (type === 'pg') {
+    const setClauses = [];
+    const params = [cleanId];
+    let idx = 2;
+
+    if (typeof updates.farmerName === 'string') {
+      setClauses.push(`farmer_name = $${idx++}`);
+      params.push(updates.farmerName);
+    }
+    if (typeof updates.languageId === 'string') {
+      setClauses.push(`language_id = $${idx++}`);
+      params.push(updates.languageId);
+    }
+    if (updates.region && typeof updates.region === 'object') {
+      setClauses.push(`region = $${idx++}`);
+      params.push(JSON.stringify(updates.region));
+    }
+
+    if (setClauses.length > 0) {
+      setClauses.push('updated_at = NOW()');
+      const sql = `UPDATE farmers SET ${setClauses.join(', ')} WHERE rythu_id = $1 RETURNING *`;
+      await client.query(sql, params);
+    }
+
+    // Update notes if provided
+    if (Array.isArray(updates.notes)) {
+      await saveFarmerNotes(existing.dbId, updates.notes);
+    }
+    // Update history if provided
+    if (Array.isArray(updates.history)) {
+      await saveFarmerConversations(existing.dbId, updates.history);
+    }
+
+    return getFullFarmerProfile(cleanId);
+  }
+
+  if (type === 'supabase') {
+    const fields = {};
+    if (typeof updates.farmerName === 'string') fields.farmer_name = updates.farmerName;
+    if (typeof updates.languageId === 'string') fields.language_id = updates.languageId;
+    if (updates.region && typeof updates.region === 'object') fields.region = updates.region;
+
+    if (Object.keys(fields).length > 0) {
+      fields.updated_at = new Date().toISOString();
+      await client.from('farmers').update(fields).eq('rythu_id', cleanId);
+    }
+
+    if (Array.isArray(updates.notes)) {
+      await saveFarmerNotes(existing.dbId, updates.notes);
+    }
+    if (Array.isArray(updates.history)) {
+      await saveFarmerConversations(existing.dbId, updates.history);
+    }
+
+    return getFullFarmerProfile(cleanId);
+  }
+
+  return null;
+}
+
+export async function recordFailedAttempt(rythuId, maxAttempts = 5, lockoutMs = 120000) {
+  const { type, client } = getDbClient();
+  const cleanId = (rythuId || '').trim();
+
+  const farmer = await findFarmerByRythuId(cleanId, { selectSensitive: true });
+  if (!farmer) return;
+
+  const nextAttempts = (farmer.authAttempts || 0) + 1;
+  const lockedUntil = nextAttempts >= maxAttempts ? new Date(Date.now() + lockoutMs) : null;
+
+  if (type === 'pg') {
+    await client.query(
+      'UPDATE farmers SET auth_attempts = $1, locked_until = $2 WHERE rythu_id = $3',
+      [nextAttempts, lockedUntil, cleanId]
+    );
+  } else if (type === 'supabase') {
+    await client
+      .from('farmers')
+      .update({ auth_attempts: nextAttempts, locked_until: lockedUntil?.toISOString() || null })
+      .eq('rythu_id', cleanId);
+  }
+}
+
+export async function clearFailedAttempts(rythuId) {
+  const { type, client } = getDbClient();
+  const cleanId = (rythuId || '').trim();
+
+  if (type === 'pg') {
+    await client.query(
+      'UPDATE farmers SET auth_attempts = 0, locked_until = NULL WHERE rythu_id = $1',
+      [cleanId]
+    );
+  } else if (type === 'supabase') {
+    await client
+      .from('farmers')
+      .update({ auth_attempts: 0, locked_until: null })
+      .eq('rythu_id', cleanId);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// SESSIONS REPOSITORY (Persistent in PostgreSQL)
+// -----------------------------------------------------------------------------
+
+export async function createDbSession(farmerId, rawToken, ttlMs = 24 * 60 * 60 * 1000) {
+  const { type, client } = getDbClient();
+  const tokenHash = hashSessionToken(rawToken);
+  const expiresAt = new Date(Date.now() + ttlMs);
+
+  if (type === 'pg') {
+    await client.query(
+      `INSERT INTO farmer_sessions (farmer_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)`,
+      [farmerId, tokenHash, expiresAt]
+    );
+  } else if (type === 'supabase') {
+    await client.from('farmer_sessions').insert({
+      farmer_id: farmerId,
+      token_hash: tokenHash,
+      expires_at: expiresAt.toISOString(),
+    });
+  }
+
+  return rawToken;
+}
+
+export async function validateDbSession(rawToken) {
+  if (!rawToken || typeof rawToken !== 'string') return null;
+  const { type, client } = getDbClient();
+  const tokenHash = hashSessionToken(rawToken);
+
+  if (type === 'pg') {
+    const res = await client.query(
+      `SELECT s.farmer_id, s.expires_at, f.rythu_id
+       FROM farmer_sessions s
+       JOIN farmers f ON f.id = s.farmer_id
+       WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
+       LIMIT 1`,
+      [tokenHash]
+    );
+    if (res.rows.length === 0) return null;
+    // Update last_used_at in background
+    client.query('UPDATE farmer_sessions SET last_used_at = NOW() WHERE token_hash = $1', [tokenHash]).catch(() => {});
+    return {
+      farmerDbId: res.rows[0].farmer_id,
+      rythuId: res.rows[0].rythu_id,
+    };
+  }
+
+  if (type === 'supabase') {
+    const { data, error } = await client
+      .from('farmer_sessions')
+      .select('farmer_id, expires_at, farmers!inner(rythu_id)')
+      .eq('token_hash', tokenHash)
+      .is('revoked_at', null)
+      .gt('expires_at', new Date().toISOString())
+      .maybeSingle();
+
+    if (error || !data) return null;
+    client.from('farmer_sessions').update({ last_used_at: new Date().toISOString() }).eq('token_hash', tokenHash).then(() => {}).catch(() => {});
+    return {
+      farmerDbId: data.farmer_id,
+      rythuId: data.farmers?.rythu_id,
+    };
+  }
+
+  return null;
+}
+
+export async function revokeDbSession(rawToken) {
+  if (!rawToken) return;
+  const { type, client } = getDbClient();
+  const tokenHash = hashSessionToken(rawToken);
+
+  if (type === 'pg') {
+    await client.query('UPDATE farmer_sessions SET revoked_at = NOW() WHERE token_hash = $1', [tokenHash]);
+  } else if (type === 'supabase') {
+    await client.from('farmer_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', tokenHash);
+  }
+}
+
+export async function cleanupExpiredSessions() {
+  const { type, client } = getDbClient();
+  if (type === 'pg') {
+    await client.query('DELETE FROM farmer_sessions WHERE expires_at < NOW() OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL \'7 days\')');
+  } else if (type === 'supabase') {
+    await client.from('farmer_sessions').delete().lt('expires_at', new Date().toISOString());
+  }
+}
+
+// -----------------------------------------------------------------------------
+// NOTES & CONVERSATIONS REPOSITORY
+// -----------------------------------------------------------------------------
+
+export async function getFarmerNotes(farmerDbId) {
+  const { type, client } = getDbClient();
+  if (type === 'pg') {
+    const res = await client.query('SELECT content FROM farmer_notes WHERE farmer_id = $1 ORDER BY created_at ASC', [farmerDbId]);
+    return res.rows.map((r) => r.content);
+  }
+  if (type === 'supabase') {
+    const { data } = await client.from('farmer_notes').select('content').eq('farmer_id', farmerDbId).order('created_at', { ascending: true });
+    return (data || []).map((r) => r.content);
+  }
+  return [];
+}
+
+export async function saveFarmerNotes(farmerDbId, notesArray) {
+  const { type, client } = getDbClient();
+  const safeNotes = (notesArray || []).slice(0, 120);
+
+  if (type === 'pg') {
+    await client.query('DELETE FROM farmer_notes WHERE farmer_id = $1', [farmerDbId]);
+    if (safeNotes.length > 0) {
+      for (const note of safeNotes) {
+        await client.query(
+          'INSERT INTO farmer_notes (farmer_id, content) VALUES ($1, $2)',
+          [farmerDbId, JSON.stringify(note)]
+        );
+      }
+    }
+  } else if (type === 'supabase') {
+    await client.from('farmer_notes').delete().eq('farmer_id', farmerDbId);
+    if (safeNotes.length > 0) {
+      const rows = safeNotes.map((content) => ({ farmer_id: farmerDbId, content }));
+      await client.from('farmer_notes').insert(rows);
+    }
+  }
+}
+
+export async function getFarmerConversations(farmerDbId) {
+  const { type, client } = getDbClient();
+  if (type === 'pg') {
+    const res = await client.query('SELECT content FROM farmer_conversations WHERE farmer_id = $1 ORDER BY created_at ASC', [farmerDbId]);
+    return res.rows.map((r) => r.content);
+  }
+  if (type === 'supabase') {
+    const { data } = await client.from('farmer_conversations').select('content').eq('farmer_id', farmerDbId).order('created_at', { ascending: true });
+    return (data || []).map((r) => r.content);
+  }
+  return [];
+}
+
+export async function saveFarmerConversations(farmerDbId, conversationsArray) {
+  const { type, client } = getDbClient();
+  const safeHistory = (conversationsArray || []).slice(0, 60);
+
+  if (type === 'pg') {
+    await client.query('DELETE FROM farmer_conversations WHERE farmer_id = $1', [farmerDbId]);
+    if (safeHistory.length > 0) {
+      for (const conv of safeHistory) {
+        await client.query(
+          'INSERT INTO farmer_conversations (farmer_id, content) VALUES ($1, $2)',
+          [farmerDbId, JSON.stringify(conv)]
+        );
+      }
+    }
+  } else if (type === 'supabase') {
+    await client.from('farmer_conversations').delete().eq('farmer_id', farmerDbId);
+    if (safeHistory.length > 0) {
+      const rows = safeHistory.map((content) => ({ farmer_id: farmerDbId, content }));
+      await client.from('farmer_conversations').insert(rows);
+    }
+  }
+}
+
+/**
+ * Loads full profile including mapped notes and history arrays.
+ */
+export async function getFullFarmerProfile(rythuId) {
+  const farmer = await findFarmerByRythuId(rythuId, { selectSensitive: false });
+  if (!farmer) return null;
+
+  const [notes, history] = await Promise.all([
+    getFarmerNotes(farmer.dbId),
+    getFarmerConversations(farmer.dbId),
+  ]);
+
+  return {
+    ...farmer,
+    notes,
+    history,
+  };
+}
+
+// -----------------------------------------------------------------------------
+// MIGRATION LOGGING
+// -----------------------------------------------------------------------------
+
+export async function logMigrationRecord(sourceType, recordId, status, details = {}) {
+  const { type, client } = getDbClient();
+  try {
+    if (type === 'pg') {
+      await client.query(
+        'INSERT INTO farmer_migration_logs (source_type, record_id, status, details) VALUES ($1, $2, $3, $4)',
+        [sourceType, String(recordId), status, JSON.stringify(details)]
+      );
+    } else if (type === 'supabase') {
+      await client.from('farmer_migration_logs').insert({
+        source_type: sourceType,
+        record_id: String(recordId),
+        status,
+        details,
+      });
+    }
+  } catch (err) {
+    console.warn('[Rythu Mitra Migration] Could not log migration audit record:', err.message);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// INTERNAL FORMATTER
+// -----------------------------------------------------------------------------
+
+function formatFarmerRecord(row, selectSensitive) {
+  if (!row) return null;
+
+  // Handle differences between pg rows and supabase json
+  const region = typeof row.region === 'string' ? JSON.parse(row.region) : (row.region || {});
+  const securityAnswerHash = typeof row.security_answer_hash === 'string'
+    ? JSON.parse(row.security_answer_hash)
+    : row.security_answer_hash;
+
+  const formatted = {
+    dbId: row.id,
+    rythuId: row.rythu_id,
+    id: row.rythu_id, // compatibility alias for frontend
+    farmerName: row.farmer_name || '',
+    languageId: row.language_id || 'en',
+    securityQuestion: row.security_question,
+    securityQuestionLanguage: row.security_question_language || 'en',
+    securityQuestionKey: row.security_question_key || '',
+    region: {
+      stateId: region.stateId || '',
+      stateLabel: region.stateLabel || '',
+      slangId: region.slangId || '',
+      slangLabel: region.slangLabel || '',
+    },
+    stateId: region.stateId || '',
+    stateLabel: region.stateLabel || '',
+    slangId: region.slangId || '',
+    slangLabel: region.slangLabel || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+
+  if (selectSensitive) {
+    formatted.securityAnswerHash = securityAnswerHash;
+    formatted.authAttempts = row.auth_attempts || 0;
+    formatted.lockedUntil = row.locked_until ? new Date(row.locked_until) : null;
+  }
+
+  return formatted;
+}
+
+/**
+ * Disconnects any active pool (for tests and graceful shutdown).
+ */
+export async function closeDatabaseConnections() {
+  if (_pool) {
+    await _pool.end();
+    _pool = null;
+  }
+  _supabaseClient = null;
+  _isSchemaInitialized = false;
+}

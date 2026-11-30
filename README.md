@@ -59,8 +59,8 @@ Rythu Mitra provides a **voice-first, multi-turn conversational workflow**:
 - **5 Supported Languages**: English, Telugu (`తెలుగు`), Tamil (`தமிழ்`), Kannada (`ಕನ್ನಡ`), Malayalam (`മലയാളം`).
 - **Consent-First Location Suggestion**: Optional *"Use my location to suggest my language"* action checks browser Geolocation locally in memory without storing or transmitting exact coordinates, and always asks confirmation before switching from English.
 - **Regional Farming Vocabulary Contexts**: Understands regional crop/symptom terms cleanly while keeping language preferences intact.
-- **Farmer ID Verification (Prototype Local Storage)**: Unique 5–6 digit Farmer ID with duplicate auto-reassignment, salted PBKDF2-SHA256 hashed security question/answer verification, and 5-attempt lockout throttling.
-- **Multi-Tab Experience**: **Speak**, **History** (preserves original language per conversation), and **Notes** (voice-dictated or saved AI guidance).
+- **Farmer ID Verification & Persistence**: Unique 5–6 digit Farmer ID with duplicate auto-reassignment, salted PBKDF2-SHA256 hashed security question/answer verification, 5-attempt lockout throttling, and persistent multi-device session management backed by **Supabase PostgreSQL**.
+- **Multi-Tab Experience**: **Speak**, **History** (preserves original language per conversation, synced with PostgreSQL), and **Notes** (voice-dictated or saved AI guidance, synced with PostgreSQL).
 - **Voice Testing Utility**: Built-in comparison page accessible at `/#/voice-test` (plus a floating dev toggle in `npm run dev`).
 
 ---
@@ -106,7 +106,7 @@ Open **`http://localhost:3000/#/voice-test`** (or `http://localhost:5173/#/voice
   - Offline/Error Fallback: Matching-language browser Web `SpeechSynthesis` API
 - **Production Runtime (Docker)**: Node.js 20 Alpine HTTP server (`server/productionServer.js`) serving built `dist/` static assets, SPA fallback routes, `/healthz`, `/api/tts`, and `/api/tts/providers`
 - **Serverless Compatibility (Optional Vercel)**: `api/tts.js`, `api/tts/providers.js`, and `vercel.json`
-- **Client Persistence**: Browser `localStorage` & per-tab `sessionStorage` + Web Crypto (`PBKDF2-SHA256`)
+- **Database & Persistence**: Supabase PostgreSQL (via `@supabase/supabase-js` or `pg.Pool`), normalized tables (`farmers`, `farmer_sessions`, `farmer_notes`, `farmer_conversations`, `farmer_migration_logs`), token SHA-256 session store, and automated SQL schema migrations
 
 ---
 
@@ -116,7 +116,8 @@ Open **`http://localhost:3000/#/voice-test`** (or `http://localhost:5173/#/voice
 Browser (React SPA)
  ├── Voice Input  ──> Web Speech API (en-IN | te-IN | ta-IN | kn-IN | ml-IN)
  ├── Advisory     ──> Local intentClassifier + multilingual agriAssistant + Custom User Question
- ├── Storage      ──> localStorage (Farmer profiles, PBKDF2 hashes, History, Notes)
+ ├── Authentication  ──> POST /api/auth/register | question | login | logout
+ ├── Profile & Notes ──> GET/PUT /api/farmer/profile (PostgreSQL farmer_sessions, farmer_notes)
  └── Voice Output ──> POST /api/tts ──> server/ttsHandler.js ──> providerManager.js
                                                                    ├── existing (msedge-tts default)
                                                                    ├── sarvam   (Bulbul v4-flash / v3)
@@ -178,6 +179,10 @@ No `.env` file is required. Rythu Mitra starts in `TTS_PROVIDER=existing` mode b
 | :--- | :--- | :--- |
 | `NODE_ENV` | `production` | Controls safe production API error responses |
 | `PORT` | `3000` | Port bound by `server/productionServer.js` |
+| `DATABASE_URL` | *(unset)* | PostgreSQL connection URI for Supabase or direct Postgres |
+| `SUPABASE_URL` | *(unset)* | Supabase project URL (e.g. `https://xyz.supabase.co`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | *(unset)* | Supabase Service Role Key (server-only; bypasses RLS for auth) |
+| `SESSION_SECRET` | `rythu-mitra-secure-session-key-2026` | Server-side HMAC secret for token hashing |
 | `TTS_PROVIDER` | `existing` | One of `existing` (`msedge-tts`), `sarvam`, `google`, `auto`, `browser`, `disabled` |
 | `TTS_AUTO_ORDER` | `sarvam,google,existing` | Priority order used when `TTS_PROVIDER=auto` |
 | `SARVAM_API_KEY` | *(unset)* | Server-only API key enabling Sarvam Bulbul TTS |
@@ -211,7 +216,7 @@ docker compose config
 
 ## 13. Known Limitations
 
-1. **No Backend Database Yet**: Farmer accounts, security question hashes, conversation history, and notes live in browser `localStorage`. Client-side verification protects casual shared-device access cleanly, but is **not** server-grade authentication (anyone with local DevTools access can inspect browser storage).
+1. **Database Configuration Prerequisite**: Farmer authentication, security question verification, conversation history, and notes require a running Supabase PostgreSQL project or connection string (`DATABASE_URL` / `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`). If unconfigured, the app returns a clear `DATABASE_UNAVAILABLE` notification without silent or insecure local bypasses.
 2. **External Neural TTS Dependencies & Costs**: Default `existing` (`msedge-tts`) relies on an **unofficial Microsoft Edge consumer-service integration with no guaranteed SLA** and should not be claimed as production-grade guaranteed availability. Enabling `sarvam` or `google` requires your own credentials and may incur per-character API charges beyond any provider free credits; verify provider pricing, quotas, and commercial terms before production deployment.
 3. **Provider-Specific Feature Bounds & Listening Verification**: Google Cloud Chirp 3 HD does not support SSML input or `speakingRate`/`pitch` overrides; `msedge-tts` does not support `<mstts:express-as>` emotion tags; Sarvam `bulbul:v4-flash` supports all 5 locales (`en-IN`, `te-IN`, `ta-IN`, `kn-IN`, and `ml-IN` via cross-language v4 personas since dedicated Malayalam personas are unavailable, with `bulbul:v3` kept as an alternative), and `simran_en_customer`/`shubh_enhi_ads` on `te`/`ta`/`kn`/`ml` are cross-language choices rather than native-language optimized personas; none generate district-level rural dialects. Subjective naturalness across all 5 languages requires real human listening via `/#/voice-test`.
 4. **Browser Web Speech API**: Microphone recognition support varies by browser engine (best on Chrome/Edge; unsupported on browsers lacking `SpeechRecognition`), where the app switches cleanly to typed input.
@@ -220,7 +225,7 @@ docker compose config
 
 ## 14. Future Roadmap
 
-- **Post-Hackathon Backend & NoSQL Persistence**: Migrate farmer verification, session management, conversation history, and crop notes from browser `localStorage` to a backend API backed by **MongoDB** (NoSQL database) for cross-device persistence and server-enforced security.
+- **PostgreSQL Row-Level Security (RLS) Advanced Policies**: Extend Supabase custom JWT integration to enable direct authenticated Supabase client queries where desired.
 - **Pluggable Commercial Indian Neural TTS Providers**: Support Azure AI Speech / Google Cloud TTS / AI4Bharat Indic TTS credentials via server environment variables when scaled beyond prototype usage.
 - **Agronomy Knowledge Verification**: Expand structured state-level advisory links validated with agricultural extension officers and community pilots in Andhra Pradesh before widening regional rollouts.
 

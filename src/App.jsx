@@ -21,14 +21,14 @@ import {
   updateFarmerProfile,
 } from './services/farmerApi';
 import {
-  authenticateFarmerMongo,
-  clearMongoSession,
-  getMongoSession,
+  authenticateFarmerDb,
+  clearDbSession,
+  getDbSession,
   getSecurityQuestionFromServer,
-  logoutFarmerMongo,
-  registerFarmerMongo,
-  updateFarmerProfileMongo,
-} from './services/farmerApiMongo';
+  logoutFarmerDb,
+  registerFarmerDb,
+  updateFarmerProfileDb,
+} from './services/farmerApiDb';
 import {
   getLanguageConfig,
   normalizeLanguageId,
@@ -147,8 +147,8 @@ export function App() {
 
   const syncToDatabase = useCallback((farmerId, updates) => {
     if (!farmerId) return;
-    if (getMongoSession()?.sessionToken) {
-      updateFarmerProfileMongo(updates).catch(() => {});
+    if (getDbSession()?.sessionToken) {
+      updateFarmerProfileDb(updates).catch(() => {});
     }
     updateFarmerProfile(farmerId, updates, {
       sessionToken: sessionTokenRef.current,
@@ -162,12 +162,12 @@ export function App() {
     let cancelled = false;
 
     async function bootstrap() {
-      // ── Try MongoDB session first ──────────────────────────────────────────
-      const mongoSession = getMongoSession();
-      if (mongoSession?.rythuId && mongoSession?.sessionToken) {
+      // ── Try Database session first ──────────────────────────────────────────
+      const dbSession = getDbSession();
+      if (dbSession?.rythuId && dbSession?.sessionToken) {
         try {
           const { farmer: loadedFarmer } = await (async () => {
-            const token = mongoSession.sessionToken;
+            const token = dbSession.sessionToken;
             const resp = await fetch('/api/farmer/profile', {
               headers: { Authorization: `Bearer ${token}` },
             });
@@ -179,7 +179,6 @@ export function App() {
           const normalizedHistory = Array.isArray(loadedFarmer.history)
             ? loadedFarmer.history.map(normalizeConversationRecord).filter(Boolean)
             : [];
-          // Normalize MongoDB profile to match localStorage profile shape
           const normalizedFarmer = {
             ...loadedFarmer,
             id: loadedFarmer.rythuId,
@@ -201,8 +200,8 @@ export function App() {
           if (!cancelled) setIsBootstrapping(false);
           return;
         } catch {
-          // MongoDB session expired/unavailable — fall through to localStorage
-          clearMongoSession();
+          // Database session expired/unavailable — clear
+          clearDbSession();
         }
       }
 
@@ -281,8 +280,8 @@ export function App() {
 
       // Update farmer's active region preference cleanly WITHOUT altering Farmer ID, history, or notes
       if (farmerRef.current?.id) {
-        if (getMongoSession()?.sessionToken) {
-          updateFarmerProfileMongo({
+        if (getDbSession()?.sessionToken) {
+          updateFarmerProfileDb({
             languageId: saved.languageId,
             region: {
               stateId: regionMeta.stateId,
@@ -348,8 +347,8 @@ export function App() {
       if (err?.code === 'AUTH_FAILED') {
         return t.setup.errors.verifyFailed;
       }
-      if (err?.code === 'MONGODB_UNAVAILABLE') {
-        return err?.message || 'Database authentication is unavailable. Please ensure MongoDB is configured.';
+      if (err?.code === 'DATABASE_UNAVAILABLE' || err?.code === 'MONGODB_UNAVAILABLE') {
+        return err?.message || 'Database authentication is unavailable. Please ensure Supabase PostgreSQL is configured.';
       }
       return err?.message || fallbackMsg;
     },
@@ -369,7 +368,7 @@ export function App() {
       setIsSetupBusy(true);
       try {
         const { farmer: created, sessionToken, reassignedFrom } =
-          await registerFarmerMongo({
+          await registerFarmerDb({
             securityQuestion,
             securityQuestionKey: securityQuestionKey || securityQuestionId,
             securityQuestionLanguage:
@@ -417,7 +416,7 @@ export function App() {
       setIsSetupBusy(true);
       try {
         const { farmer: created, sessionToken, reassignedFrom } =
-          await registerFarmerMongo({
+          await registerFarmerDb({
             customId,
             securityQuestion,
             securityQuestionKey: securityQuestionKey || securityQuestionId,
@@ -453,13 +452,13 @@ export function App() {
   );
 
   const handleLookupExisting = useCallback(
-    async ({ farmerId, securityQuestionId, securityAnswer, useMongo = false } = {}) => {
+    async ({ farmerId, securityQuestionId, securityAnswer, useMongo = true, useDb = true } = {}) => {
       setSetupError(null);
       setIsSetupBusy(true);
       try {
-        if (useMongo) {
-          // ── MongoDB path ──────────────────────────────────────────────────
-          const { farmer: loaded } = await authenticateFarmerMongo({
+        if (useDb || useMongo) {
+          // ── PostgreSQL Database path ──────────────────────────────────────────
+          const { farmer: loaded } = await authenticateFarmerDb({
             rythuId: (farmerId || '').trim(),
             securityAnswer,
           });
@@ -529,8 +528,8 @@ export function App() {
   );
 
   /**
-   * Step-1 of two-step login: fetch the security question from MongoDB server.
-   * Returns the question object on success, null when MongoDB is unavailable,
+   * Step-1 of two-step login: fetch the security question from Database server.
+   * Returns the question object on success, null when database is unavailable,
    * and throws on genuine errors (bad ID format, etc.).
    */
   const handleLookupExistingStep1 = useCallback(async (rythuId) => {
@@ -540,13 +539,14 @@ export function App() {
       return result;
     } catch (err) {
       if (
+        err.code === 'DATABASE_UNAVAILABLE' ||
         err.code === 'MONGODB_UNAVAILABLE' ||
         err.code === 'NETWORK_ERROR'
       ) {
         setMongoAvailable(false);
         throw new Error(
           err.message ||
-            'Database authentication is unavailable. Please ensure MongoDB is configured.'
+            'Database authentication is unavailable. Please ensure Supabase PostgreSQL is configured.'
         );
       }
       if (err.code === 'NOT_FOUND') {
@@ -573,8 +573,8 @@ export function App() {
         setRegionId(slangId);
 
         let updated;
-        if (getMongoSession()?.sessionToken) {
-          const res = await updateFarmerProfileMongo({
+        if (getDbSession()?.sessionToken) {
+          const res = await updateFarmerProfileDb({
             languageId: currentLang,
             region: {
               stateId,
@@ -619,7 +619,7 @@ export function App() {
 
   const handleSwitchFarmer = useCallback(() => {
     const activeId = farmerRef.current?.id;
-    logoutFarmerMongo().catch(() => {});
+    logoutFarmerDb().catch(() => {});
     logoutFarmerSession(activeId).catch(() => {});
     sessionTokenRef.current = '';
     stopListening();

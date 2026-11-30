@@ -2,20 +2,10 @@
  * Farmer Account Migration Utility for Rythu Mitra.
  *
  * Facilitates migrating legacy browser `localStorage`-based farmer profiles
- * to the remote MongoDB database.
- *
- * Background:
- * Earlier versions of Rythu Mitra stored farmer profiles, conversation history,
- * personal notes, and security hashes entirely within the browser's `localStorage`.
- * To support multi-device access and persistent accounts, profiles can now be
- * registered in MongoDB.
- *
- * Because security hashes cannot be reverse-engineered to plain text, migrating
- * an account to MongoDB requires the farmer to provide their security answer once
- * to generate a fresh server-side PBKDF2-SHA256 hash.
+ * to the remote Supabase PostgreSQL database.
  */
 
-import { registerFarmerMongo } from './farmerApiMongo.js';
+import { registerFarmerDb } from './farmerApiDb.js';
 
 const FARMERS_CACHE_KEY = 'rythu_mitra_farmers_cache_v1';
 
@@ -48,7 +38,7 @@ export function getLocalFarmers() {
 }
 
 /**
- * Migrates a legacy local farmer account to MongoDB.
+ * Migrates a legacy local farmer account to Supabase PostgreSQL.
  *
  * @param {object} opts
  * @param {string} opts.farmerId         — Existing 5-6 digit ID
@@ -58,14 +48,13 @@ export function getLocalFarmers() {
  * @param {string} [opts.languageId]
  * @returns {Promise<{ rythuId, sessionToken, farmer, reassignedFrom }>}
  */
-export async function migrateLocalFarmerToMongo({
+export async function migrateLocalFarmerToPostgres({
   farmerId,
   securityQuestion,
   securityQuestionKey,
   securityAnswer,
   languageId,
 }) {
-  // Read local profile to preserve existing history and notes
   let localData = null;
   try {
     const raw = localStorage.getItem(FARMERS_CACHE_KEY);
@@ -84,7 +73,7 @@ export async function migrateLocalFarmerToMongo({
     slangLabel: localData?.slangLabel || '',
   };
 
-  const regResult = await registerFarmerMongo({
+  const regResult = await registerFarmerDb({
     customId: farmerId,
     securityQuestion,
     securityQuestionKey: securityQuestionKey || localData?.security?.questionId || '',
@@ -96,3 +85,6 @@ export async function migrateLocalFarmerToMongo({
 
   return regResult;
 }
+
+// Backward-compatible alias
+export const migrateLocalFarmerToMongo = migrateLocalFarmerToPostgres;

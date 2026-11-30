@@ -23,6 +23,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 COPY server ./server
 COPY api ./api
+COPY supabase ./supabase
 # TTS handler imports shared language config, voice registry, and speech formatters from src/
 COPY src/services/i18n/languageConfig.js ./src/services/i18n/languageConfig.js
 COPY src/services/tts/voiceRegistry.js ./src/services/tts/voiceRegistry.js
