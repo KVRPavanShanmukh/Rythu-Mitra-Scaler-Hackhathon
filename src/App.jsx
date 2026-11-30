@@ -21,6 +21,15 @@ import {
   updateFarmerProfile,
 } from './services/farmerApi';
 import {
+  authenticateFarmerMongo,
+  clearMongoSession,
+  getMongoSession,
+  getSecurityQuestionFromServer,
+  logoutFarmerMongo,
+  registerFarmerMongo,
+  updateFarmerProfileMongo,
+} from './services/farmerApiMongo';
+import {
   getLanguageConfig,
   normalizeLanguageId,
 } from './services/i18n/languageConfig';
@@ -68,6 +77,8 @@ export function App() {
   const [isSetupBusy, setIsSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState(null);
   const [reassignedFromId, setReassignedFromId] = useState(null);
+  // null = unknown, true = configured, false = unavailable
+  const [mongoAvailable, setMongoAvailable] = useState(null);
 
   const [activeTab, setActiveTab] = useState('speak');
   const [activeConversationId, setActiveConversationId] = useState('');
@@ -136,6 +147,9 @@ export function App() {
 
   const syncToDatabase = useCallback((farmerId, updates) => {
     if (!farmerId) return;
+    if (getMongoSession()?.sessionToken) {
+      updateFarmerProfileMongo(updates).catch(() => {});
+    }
     updateFarmerProfile(farmerId, updates, {
       sessionToken: sessionTokenRef.current,
     }).catch(() => {
@@ -148,6 +162,51 @@ export function App() {
     let cancelled = false;
 
     async function bootstrap() {
+      // ── Try MongoDB session first ──────────────────────────────────────────
+      const mongoSession = getMongoSession();
+      if (mongoSession?.rythuId && mongoSession?.sessionToken) {
+        try {
+          const { farmer: loadedFarmer } = await (async () => {
+            const token = mongoSession.sessionToken;
+            const resp = await fetch('/api/farmer/profile', {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (!resp.ok) throw new Error('session expired');
+            return resp.json();
+          })();
+          if (cancelled) return;
+          setMongoAvailable(true);
+          const normalizedHistory = Array.isArray(loadedFarmer.history)
+            ? loadedFarmer.history.map(normalizeConversationRecord).filter(Boolean)
+            : [];
+          // Normalize MongoDB profile to match localStorage profile shape
+          const normalizedFarmer = {
+            ...loadedFarmer,
+            id: loadedFarmer.rythuId,
+            stateId: loadedFarmer.region?.stateId || '',
+            stateLabel: loadedFarmer.region?.stateLabel || '',
+            slangId: loadedFarmer.region?.slangId || '',
+            slangLabel: loadedFarmer.region?.slangLabel || '',
+          };
+          setFarmer(normalizedFarmer);
+          setHistoryItems(normalizedHistory);
+          setNotes(Array.isArray(loadedFarmer.notes) ? loadedFarmer.notes : []);
+          setSavedFarmerId(loadedFarmer.rythuId);
+          if (normalizedFarmer.slangId) {
+            setRegionId(
+              getRegionMeta(languageIdRef.current, normalizedFarmer.slangId).regionId
+            );
+          }
+          setSetupStep(normalizedFarmer.slangId ? 'ready' : 'region');
+          if (!cancelled) setIsBootstrapping(false);
+          return;
+        } catch {
+          // MongoDB session expired/unavailable — fall through to localStorage
+          clearMongoSession();
+        }
+      }
+
+      // ── Fall back to localStorage session ─────────────────────────────────
       const savedId = getSavedFarmerId();
       const savedToken = savedId ? getSavedSessionToken(savedId) : '';
       if (!savedId || !savedToken) {
@@ -222,6 +281,17 @@ export function App() {
 
       // Update farmer's active region preference cleanly WITHOUT altering Farmer ID, history, or notes
       if (farmerRef.current?.id) {
+        if (getMongoSession()?.sessionToken) {
+          updateFarmerProfileMongo({
+            languageId: saved.languageId,
+            region: {
+              stateId: regionMeta.stateId,
+              stateLabel: regionMeta.stateLabel,
+              slangId: regionMeta.regionId,
+              slangLabel: regionMeta.shortLabel || regionMeta.label,
+            },
+          }).catch(() => {});
+        }
         updateFarmerProfile(
           farmerRef.current.id,
           {
@@ -278,25 +348,48 @@ export function App() {
       if (err?.code === 'AUTH_FAILED') {
         return t.setup.errors.verifyFailed;
       }
+      if (err?.code === 'MONGODB_UNAVAILABLE') {
+        return err?.message || 'Database authentication is unavailable. Please ensure MongoDB is configured.';
+      }
       return err?.message || fallbackMsg;
     },
     [t]
   );
 
   const handleRegisterRandom = useCallback(
-    async ({ securityQuestionId, securityAnswer } = {}) => {
+    async ({
+      securityQuestion,
+      securityQuestionId,
+      securityQuestionKey,
+      securityQuestionLanguage,
+      securityAnswer,
+    } = {}) => {
       setSetupError(null);
       setReassignedFromId(null);
       setIsSetupBusy(true);
       try {
-        const { farmer: created, sessionToken } = await registerFarmer({
-          securityQuestionId,
-          securityAnswer,
-          languageId: languageIdRef.current,
-        });
+        const { farmer: created, sessionToken, reassignedFrom } =
+          await registerFarmerMongo({
+            securityQuestion,
+            securityQuestionKey: securityQuestionKey || securityQuestionId,
+            securityQuestionLanguage:
+              securityQuestionLanguage || languageIdRef.current,
+            securityAnswer,
+            languageId: languageIdRef.current,
+          });
+        setMongoAvailable(true);
         sessionTokenRef.current = sessionToken;
-        setSavedFarmerId(created.id);
-        setFarmer(created);
+        const normalizedFarmer = {
+          ...created,
+          id: created.rythuId,
+          stateId: created.region?.stateId || '',
+          stateLabel: created.region?.stateLabel || '',
+          slangId: created.region?.slangId || '',
+          slangLabel: created.region?.slangLabel || '',
+        };
+        setSavedFarmerId(created.rythuId);
+        setFarmer(normalizedFarmer);
+        setReassignedFromId(reassignedFrom);
         setHistoryItems([]);
         setNotes([]);
         setActiveConversationId('');
@@ -311,21 +404,40 @@ export function App() {
   );
 
   const handleRegisterCustom = useCallback(
-    async ({ customId, securityQuestionId, securityAnswer } = {}) => {
+    async ({
+      customId,
+      securityQuestion,
+      securityQuestionId,
+      securityQuestionKey,
+      securityQuestionLanguage,
+      securityAnswer,
+    } = {}) => {
       setSetupError(null);
       setReassignedFromId(null);
       setIsSetupBusy(true);
       try {
         const { farmer: created, sessionToken, reassignedFrom } =
-          await registerFarmer({
+          await registerFarmerMongo({
             customId,
-            securityQuestionId,
+            securityQuestion,
+            securityQuestionKey: securityQuestionKey || securityQuestionId,
+            securityQuestionLanguage:
+              securityQuestionLanguage || languageIdRef.current,
             securityAnswer,
             languageId: languageIdRef.current,
           });
+        setMongoAvailable(true);
         sessionTokenRef.current = sessionToken;
-        setSavedFarmerId(created.id);
-        setFarmer(created);
+        const normalizedFarmer = {
+          ...created,
+          id: created.rythuId,
+          stateId: created.region?.stateId || '',
+          stateLabel: created.region?.stateLabel || '',
+          slangId: created.region?.slangId || '',
+          slangLabel: created.region?.slangLabel || '',
+        };
+        setSavedFarmerId(created.rythuId);
+        setFarmer(normalizedFarmer);
         setReassignedFromId(reassignedFrom);
         setHistoryItems([]);
         setNotes([]);
@@ -341,36 +453,72 @@ export function App() {
   );
 
   const handleLookupExisting = useCallback(
-    async ({ farmerId, securityQuestionId, securityAnswer } = {}) => {
+    async ({ farmerId, securityQuestionId, securityAnswer, useMongo = false } = {}) => {
       setSetupError(null);
       setIsSetupBusy(true);
       try {
-        const { farmer: loaded, sessionToken } = await authenticateFarmer({
-          farmerId: (farmerId || '').trim(),
-          securityQuestionId,
-          securityAnswer,
-        });
-        sessionTokenRef.current = sessionToken;
-        const normalizedHistory = Array.isArray(loaded.history)
-          ? loaded.history.map(normalizeConversationRecord).filter(Boolean)
-          : [];
-        setSavedFarmerId(loaded.id);
-        setFarmer(loaded);
-        setHistoryItems(normalizedHistory);
-        setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
-        if (loaded.slangId) {
-          setRegionId(
-            getRegionMeta(languageIdRef.current, loaded.slangId).regionId
+        if (useMongo) {
+          // ── MongoDB path ──────────────────────────────────────────────────
+          const { farmer: loaded } = await authenticateFarmerMongo({
+            rythuId: (farmerId || '').trim(),
+            securityAnswer,
+          });
+          setMongoAvailable(true);
+          const normalizedFarmer = {
+            ...loaded,
+            id: loaded.rythuId,
+            stateId: loaded.region?.stateId || '',
+            stateLabel: loaded.region?.stateLabel || '',
+            slangId: loaded.region?.slangId || '',
+            slangLabel: loaded.region?.slangLabel || '',
+          };
+          const normalizedHistory = Array.isArray(loaded.history)
+            ? loaded.history.map(normalizeConversationRecord).filter(Boolean)
+            : [];
+          setSavedFarmerId(loaded.rythuId);
+          setFarmer(normalizedFarmer);
+          setHistoryItems(normalizedHistory);
+          setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
+          if (normalizedFarmer.slangId) {
+            setRegionId(
+              getRegionMeta(languageIdRef.current, normalizedFarmer.slangId).regionId
+            );
+          }
+          const savedConvId = getSavedActiveConversationId(loaded.rythuId);
+          setActiveConversationId(
+            savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
+              ? savedConvId
+              : ''
           );
+          setSetupStep(normalizedFarmer.slangId ? 'ready' : 'region');
+        } else {
+          // ── localStorage fallback path ────────────────────────────────────
+          const { farmer: loaded, sessionToken } = await authenticateFarmer({
+            farmerId: (farmerId || '').trim(),
+            securityQuestionId,
+            securityAnswer,
+          });
+          sessionTokenRef.current = sessionToken;
+          const normalizedHistory = Array.isArray(loaded.history)
+            ? loaded.history.map(normalizeConversationRecord).filter(Boolean)
+            : [];
+          setSavedFarmerId(loaded.id);
+          setFarmer(loaded);
+          setHistoryItems(normalizedHistory);
+          setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
+          if (loaded.slangId) {
+            setRegionId(
+              getRegionMeta(languageIdRef.current, loaded.slangId).regionId
+            );
+          }
+          const savedConvId = getSavedActiveConversationId(loaded.id);
+          setActiveConversationId(
+            savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
+              ? savedConvId
+              : ''
+          );
+          setSetupStep(loaded.slangId ? 'ready' : 'region');
         }
-
-        const savedConvId = getSavedActiveConversationId(loaded.id);
-        setActiveConversationId(
-          savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
-            ? savedConvId
-            : ''
-        );
-        setSetupStep(loaded.slangId ? 'ready' : 'region');
       } catch (err) {
         setSetupError(mapSetupAuthError(err, t.setup.errors.verifyFailed));
       } finally {
@@ -379,6 +527,37 @@ export function App() {
     },
     [mapSetupAuthError, t]
   );
+
+  /**
+   * Step-1 of two-step login: fetch the security question from MongoDB server.
+   * Returns the question object on success, null when MongoDB is unavailable,
+   * and throws on genuine errors (bad ID format, etc.).
+   */
+  const handleLookupExistingStep1 = useCallback(async (rythuId) => {
+    try {
+      const result = await getSecurityQuestionFromServer(rythuId);
+      setMongoAvailable(true);
+      return result;
+    } catch (err) {
+      if (
+        err.code === 'MONGODB_UNAVAILABLE' ||
+        err.code === 'NETWORK_ERROR'
+      ) {
+        setMongoAvailable(false);
+        throw new Error(
+          err.message ||
+            'Database authentication is unavailable. Please ensure MongoDB is configured.'
+        );
+      }
+      if (err.code === 'NOT_FOUND') {
+        throw new Error(
+          err.message ||
+            'Farmer ID not found. Please check your ID or register.'
+        );
+      }
+      throw err;
+    }
+  }, []);
 
   const handleSelectRegion = useCallback(
     async ({ stateId, stateLabel, slangId, slangLabel }) => {
@@ -393,17 +572,39 @@ export function App() {
         });
         setRegionId(slangId);
 
-        const updated = await updateFarmerProfile(
-          farmerRef.current.id,
-          {
+        let updated;
+        if (getMongoSession()?.sessionToken) {
+          const res = await updateFarmerProfileMongo({
             languageId: currentLang,
-            stateId,
-            stateLabel,
-            slangId,
-            slangLabel,
-          },
-          { sessionToken: sessionTokenRef.current }
-        );
+            region: {
+              stateId,
+              stateLabel,
+              slangId,
+              slangLabel,
+            },
+          });
+          const loaded = res.farmer;
+          updated = {
+            ...loaded,
+            id: loaded.rythuId,
+            stateId: loaded.region?.stateId || stateId,
+            stateLabel: loaded.region?.stateLabel || stateLabel,
+            slangId: loaded.region?.slangId || slangId,
+            slangLabel: loaded.region?.slangLabel || slangLabel,
+          };
+        } else {
+          updated = await updateFarmerProfile(
+            farmerRef.current.id,
+            {
+              languageId: currentLang,
+              stateId,
+              stateLabel,
+              slangId,
+              slangLabel,
+            },
+            { sessionToken: sessionTokenRef.current }
+          );
+        }
         setFarmer(updated);
         setReassignedFromId(null);
         setSetupStep('ready');
@@ -418,6 +619,7 @@ export function App() {
 
   const handleSwitchFarmer = useCallback(() => {
     const activeId = farmerRef.current?.id;
+    logoutFarmerMongo().catch(() => {});
     logoutFarmerSession(activeId).catch(() => {});
     sessionTokenRef.current = '';
     stopListening();
@@ -847,6 +1049,7 @@ export function App() {
           onRegisterRandom={handleRegisterRandom}
           onRegisterCustom={handleRegisterCustom}
           onLookupExisting={handleLookupExisting}
+          onLookupExistingStep1={handleLookupExistingStep1}
           onSelectRegion={handleSelectRegion}
         />
         {devVoiceTestPill}

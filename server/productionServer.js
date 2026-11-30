@@ -14,6 +14,14 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleTtsProvidersRequest, handleTtsRequest } from './ttsHandler.js';
+import {
+  handleRegister,
+  handleGetQuestion,
+  handleLogin,
+  handleLogout,
+  handleGetProfile,
+  handleUpdateProfile,
+} from './auth/authHandler.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const DEFAULT_DIST_DIR = resolve(__dirname, '..', 'dist');
@@ -101,6 +109,34 @@ export function createProductionServer({ distDir = DEFAULT_DIST_DIR } = {}) {
     if (pathname === '/api/tts') {
       await handleTtsRequest(req, res);
       return;
+    }
+
+    // ── Farmer Auth & Profile API ────────────────────────────────────────────
+    if (pathname === '/api/auth/register' && req.method === 'POST') {
+      await handleRegister(req, res);
+      return;
+    }
+    if (pathname === '/api/auth/question' && req.method === 'POST') {
+      await handleGetQuestion(req, res);
+      return;
+    }
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      await handleLogin(req, res);
+      return;
+    }
+    if (pathname === '/api/auth/logout' && req.method === 'POST') {
+      await handleLogout(req, res);
+      return;
+    }
+    if (pathname === '/api/farmer/profile') {
+      if (req.method === 'GET') {
+        await handleGetProfile(req, res);
+        return;
+      }
+      if (req.method === 'PUT') {
+        await handleUpdateProfile(req, res);
+        return;
+      }
     }
 
     if (pathname.startsWith('/api/')) {

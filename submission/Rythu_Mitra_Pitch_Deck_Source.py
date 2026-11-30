@@ -437,7 +437,7 @@ def slide_3(c):
 
 
 def slide_4(c):
-    draw_chrome(c, 4, "Target Users & Market Opportunity", "Who We Serve & Verifiable Population Funnel", "Grounded in Government of India Agriculture Census 2015–16 & 2021–22 Phase-I data", "38.67M Regional Holdings")
+    draw_chrome(c, 4, "Target Users & Market Opportunity", "Who We Serve & Verifiable Population Funnel", "Grounded in Government of India 10th Agriculture Census benchmark (2015–16)", "38.67M Regional Holdings")
 
     # Top Left: Target Users
     draw_card(c, 40, 438, 395, 166)
@@ -506,13 +506,13 @@ def slide_4(c):
 
     draw_para(
         c,
-        "<b>Sources:</b> Ministry of Agriculture &amp; Farmers Welfare (GoI), <i>Agriculture Census 2015–16</i> (10th Census) &amp; <i>11th Agriculture Census 2021–22 Phase-I</i> via <font face='Courier'>https://agcensus.nic.in</font>, <font face='Courier'>https://agriwelfare.gov.in</font>, and Press Information Bureau (<font face='Courier'>https://pib.gov.in</font>).",
+        "<b>Sources:</b> Ministry of Agriculture &amp; Farmers Welfare (GoI), <i>10th Agriculture Census 2015–16</i> (latest published consolidated national &amp; state operational holding benchmark; 11th Census 2021–22 all-India operational holding report pending) via <font face='Courier'>https://agcensus.nic.in</font>, <font face='Courier'>https://agriwelfare.gov.in</font>, and PIB (<font face='Courier'>https://pib.gov.in</font>).",
         40,
         58,
         880,
         font=FONT_REG,
-        size=8.6,
-        leading=12,
+        size=8.5,
+        leading=11.5,
         color=TEXT_MUTED,
     )
 
@@ -1190,7 +1190,7 @@ def slide_15(c):
     draw_card(c, 480, 354, 432, 232, fill=HexColor("#0F3E22"), stroke=ACCENT_GREEN, radius=10)
     draw_para(c, "<b>Authoritative Data &amp; Agricultural References</b>", 496, 338, 400, font=FONT_BOLD, size=13.5, leading=17, color=MINT_BRIGHT)
     refs = [
-        "<b>Agriculture Census 2015–16 &amp; 2021–22 Phase-I (MoA&amp;FW, GoI):</b> 146.45M holdings, 86.08% S&amp;M, AP 75.50 lakh S&amp;M &amp; state totals — <font face='Courier'>https://agcensus.nic.in</font>, <font face='Courier'>https://pib.gov.in</font>",
+        "<b>10th Agriculture Census 2015–16 (MoA&amp;FW, GoI):</b> 146.45M holdings, 86.08% S&amp;M, AP 75.50 lakh S&amp;M &amp; state totals (latest published consolidated census) — <font face='Courier'>https://agcensus.nic.in</font>, <font face='Courier'>https://pib.gov.in</font>",
         "<b>Ministry of Agriculture &amp; Farmers Welfare:</b> Relief &amp; scheme resources — <font face='Courier'>https://agriwelfare.gov.in</font>",
         "<b>ICAR-CRIDA Contingency Plans:</b> District weather-aberration reference — <font face='Courier'>https://www.icar-crida.res.in</font>",
         "<b>ANGRAU &amp; AP Dept. of Agriculture:</b> State crop &amp; RSK guidance — <font face='Courier'>https://angrau.ac.in</font>, <font face='Courier'>https://www.apagrisnet.gov.in</font>",

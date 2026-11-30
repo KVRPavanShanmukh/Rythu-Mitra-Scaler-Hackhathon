@@ -8,10 +8,13 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server/productionServer.js",
-    "test": "node --test tests/multilingual.test.mjs"
+    "test": "node --test tests/multilingual.test.mjs tests/auth.test.mjs",
+    "test:auth": "node --test tests/auth.test.mjs",
+    "test:multilingual": "node --test tests/multilingual.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",
+    "mongoose": "^9.13.1",
     "msedge-tts": "^2.1.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
