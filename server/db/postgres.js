@@ -47,35 +47,43 @@ export function isPostgresConfigured(env = process.env) {
 
 /**
  * Gets or creates the PostgreSQL connection pool or Supabase client.
+ * In serverless environments (Vercel/AWS Lambda), pools are bounded (max: 2)
+ * and cached on globalThis to prevent exhausting the Supabase connection pooler.
  */
 export function getDbClient(env = process.env) {
   const dbUrl = (env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DB_URL || '').trim();
   if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
-    if (!_pool) {
+    if (!globalThis._rythuPgPool) {
       const isLocalhost = dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1');
-      _pool = new Pool({
+      const isServerless = Boolean(env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME || env.NETLIFY);
+      const maxConnections = isServerless ? 2 : (Number(env.PG_MAX_POOL) || 10);
+      const idleTimeoutMillis = isServerless ? 5000 : 30000;
+
+      globalThis._rythuPgPool = new Pool({
         connectionString: dbUrl,
         ssl: isLocalhost ? false : { rejectUnauthorized: false },
-        max: 10,
-        idleTimeoutMillis: 30000,
+        max: maxConnections,
+        idleTimeoutMillis,
         connectionTimeoutMillis: 8000,
       });
 
-      _pool.on('error', (err) => {
+      globalThis._rythuPgPool.on('error', (err) => {
         console.error('[Rythu Mitra DB] Unexpected error on idle client:', err.message);
       });
     }
+    _pool = globalThis._rythuPgPool;
     return { type: 'pg', client: _pool };
   }
 
   const sbUrl = (env.SUPABASE_URL || '').trim();
   const sbKey = (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_KEY || '').trim();
   if (sbUrl && sbKey) {
-    if (!_supabaseClient) {
-      _supabaseClient = createClient(sbUrl, sbKey, {
+    if (!globalThis._rythuSupabaseClient) {
+      globalThis._rythuSupabaseClient = createClient(sbUrl, sbKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
     }
+    _supabaseClient = globalThis._rythuSupabaseClient;
     return { type: 'supabase', client: _supabaseClient };
   }
 
@@ -107,8 +115,21 @@ export async function connectAndInitialize(env = process.env) {
       throw new Error('Database ping failed');
     }
 
-    if (!_isSchemaInitialized) {
-      await ensureSchemaTables(client);
+    if (!globalThis._rythuSchemaInitialized) {
+      // Check if schema tables already exist to avoid redundant DDL queries in serverless
+      try {
+        const check = await client.query(
+          "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'farmers' LIMIT 1"
+        );
+        if (!check?.rows?.length) {
+          await ensureSchemaTables(client);
+        } else {
+          await ensurePinAuthColumns(client);
+        }
+      } catch {
+        await ensureSchemaTables(client);
+      }
+      globalThis._rythuSchemaInitialized = true;
       _isSchemaInitialized = true;
     }
 
@@ -149,6 +170,9 @@ async function ensureSchemaTables(pool) {
       security_question_language VARCHAR(10) DEFAULT 'en',
       security_question_key VARCHAR(100) DEFAULT '',
       security_answer_hash JSONB NOT NULL,
+      pin_hash JSONB DEFAULT NULL,
+      auth_method VARCHAR(20) DEFAULT 'security_question',
+      pin_updated_at TIMESTAMPTZ DEFAULT NULL,
       region JSONB DEFAULT '{}'::jsonb,
       auth_attempts INTEGER DEFAULT 0,
       locked_until TIMESTAMPTZ,
@@ -205,6 +229,18 @@ async function ensureSchemaTables(pool) {
   `;
 
   await pool.query(schemaSql);
+}
+
+/**
+ * Ensures 4-digit PIN columns exist on an already-initialized `farmers` table.
+ */
+async function ensurePinAuthColumns(pool) {
+  await pool.query(`
+    ALTER TABLE farmers
+      ADD COLUMN IF NOT EXISTS pin_hash JSONB DEFAULT NULL,
+      ADD COLUMN IF NOT EXISTS auth_method VARCHAR(20) DEFAULT 'security_question',
+      ADD COLUMN IF NOT EXISTS pin_updated_at TIMESTAMPTZ DEFAULT NULL;
+  `);
 }
 
 /**
@@ -268,18 +304,22 @@ export async function createFarmer(farmerData) {
     securityQuestionLanguage = 'en',
     securityQuestionKey = '',
     securityAnswerHash,
+    pinHash = null,
+    authMethod = pinHash ? 'pin' : 'security_question',
     region = {},
   } = farmerData;
 
   const { type, client } = getDbClient();
+  const pinUpdatedAt = pinHash ? new Date().toISOString() : null;
 
   if (type === 'pg') {
     const sql = `
       INSERT INTO farmers (
         rythu_id, farmer_name, language_id, security_question,
         security_question_language, security_question_key,
-        security_answer_hash, region, auth_attempts, locked_until
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, NULL)
+        security_answer_hash, pin_hash, auth_method, pin_updated_at,
+        region, auth_attempts, locked_until
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, NULL)
       RETURNING *
     `;
     const params = [
@@ -290,6 +330,9 @@ export async function createFarmer(farmerData) {
       securityQuestionLanguage,
       securityQuestionKey,
       JSON.stringify(securityAnswerHash),
+      pinHash ? JSON.stringify(pinHash) : null,
+      authMethod,
+      pinUpdatedAt,
       JSON.stringify(region),
     ];
     const res = await client.query(sql, params);
@@ -297,18 +340,25 @@ export async function createFarmer(farmerData) {
   }
 
   if (type === 'supabase') {
+    const insertPayload = {
+      rythu_id: rythuId,
+      farmer_name: farmerName,
+      language_id: languageId,
+      security_question: securityQuestion,
+      security_question_language: securityQuestionLanguage,
+      security_question_key: securityQuestionKey,
+      security_answer_hash: securityAnswerHash,
+      region: region,
+    };
+    if (pinHash) {
+      insertPayload.pin_hash = pinHash;
+      insertPayload.auth_method = authMethod;
+      insertPayload.pin_updated_at = pinUpdatedAt;
+    }
+
     const { data, error } = await client
       .from('farmers')
-      .insert({
-        rythu_id: rythuId,
-        farmer_name: farmerName,
-        language_id: languageId,
-        security_question: securityQuestion,
-        security_question_language: securityQuestionLanguage,
-        security_question_key: securityQuestionKey,
-        security_answer_hash: securityAnswerHash,
-        region: region,
-      })
+      .insert(insertPayload)
       .select()
       .single();
 
@@ -317,6 +367,48 @@ export async function createFarmer(farmerData) {
   }
 
   throw new Error('Database not connected');
+}
+
+export async function setFarmerPin(rythuId, pinHash) {
+  const { type, client } = getDbClient();
+  const cleanId = (rythuId || '').trim();
+  if (!cleanId || !pinHash) return null;
+
+  const nowIso = new Date().toISOString();
+
+  if (type === 'pg') {
+    const res = await client.query(
+      `UPDATE farmers
+       SET pin_hash = $1, auth_method = 'pin', pin_updated_at = NOW(),
+           auth_attempts = 0, locked_until = NULL, updated_at = NOW()
+       WHERE rythu_id = $2
+       RETURNING *`,
+      [JSON.stringify(pinHash), cleanId]
+    );
+    if (res.rows.length === 0) return null;
+    return formatFarmerRecord(res.rows[0], false);
+  }
+
+  if (type === 'supabase') {
+    const { data, error } = await client
+      .from('farmers')
+      .update({
+        pin_hash: pinHash,
+        auth_method: 'pin',
+        pin_updated_at: nowIso,
+        auth_attempts: 0,
+        locked_until: null,
+        updated_at: nowIso,
+      })
+      .eq('rythu_id', cleanId)
+      .select()
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return formatFarmerRecord(data, false);
+  }
+
+  return null;
 }
 
 export async function updateFarmerProfile(rythuId, updates) {
@@ -649,6 +741,10 @@ function formatFarmerRecord(row, selectSensitive) {
   const securityAnswerHash = typeof row.security_answer_hash === 'string'
     ? JSON.parse(row.security_answer_hash)
     : row.security_answer_hash;
+  const pinHash = typeof row.pin_hash === 'string'
+    ? (row.pin_hash ? JSON.parse(row.pin_hash) : null)
+    : (row.pin_hash || null);
+  const hasPin = Boolean(pinHash);
 
   const formatted = {
     dbId: row.id,
@@ -659,6 +755,9 @@ function formatFarmerRecord(row, selectSensitive) {
     securityQuestion: row.security_question,
     securityQuestionLanguage: row.security_question_language || 'en',
     securityQuestionKey: row.security_question_key || '',
+    hasPin,
+    authMethod: row.auth_method || (hasPin ? 'pin' : 'security_question'),
+    pinUpdatedAt: row.pin_updated_at || null,
     region: {
       stateId: region.stateId || '',
       stateLabel: region.stateLabel || '',
@@ -675,6 +774,7 @@ function formatFarmerRecord(row, selectSensitive) {
 
   if (selectSensitive) {
     formatted.securityAnswerHash = securityAnswerHash;
+    formatted.pinHash = pinHash;
     formatted.authAttempts = row.auth_attempts || 0;
     formatted.lockedUntil = row.locked_until ? new Date(row.locked_until) : null;
   }

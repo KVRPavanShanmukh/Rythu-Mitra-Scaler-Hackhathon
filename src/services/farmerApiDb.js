@@ -96,6 +96,9 @@ async function apiFetch(path, { method = 'GET', body, token } = {}) {
 
 export async function registerFarmerDb({
   customId = '',
+  pin = '',
+  confirmPin = '',
+  reenteredPin = '',
   securityQuestion,
   securityQuestionKey = '',
   securityQuestionLanguage = '',
@@ -108,6 +111,9 @@ export async function registerFarmerDb({
     method: 'POST',
     body: {
       customId,
+      pin,
+      confirmPin,
+      reenteredPin,
       securityQuestion,
       securityQuestionKey,
       securityQuestionLanguage,
@@ -117,7 +123,8 @@ export async function registerFarmerDb({
       region,
     },
   });
-  persistDbSession(data.rythuId, data.sessionToken);
+  // Signup does NOT create a logged-in session; farmer must log in afterwards.
+  clearDbSession();
   return data;
 }
 
@@ -128,16 +135,45 @@ export async function getSecurityQuestionFromServer(rythuId) {
   });
 }
 
-export async function authenticateFarmerDb({ rythuId, securityAnswer } = {}) {
+export async function authenticateFarmerDb({ rythuId, pin = '', securityAnswer = '' } = {}) {
   const data = await apiFetch('/auth/login', {
     method: 'POST',
     body: {
       rythuId: (rythuId || '').trim(),
+      pin: typeof pin === 'string' ? pin.trim() : '',
       securityAnswer,
     },
   });
   persistDbSession(data.farmer.rythuId, data.sessionToken);
   return data;
+}
+
+export async function setupFarmerPinDb({ pin, confirmPin, reenteredPin } = {}) {
+  const token = getBearerToken();
+  return apiFetch('/auth/setup-pin', {
+    method: 'POST',
+    token,
+    body: { pin, confirmPin, reenteredPin },
+  });
+}
+
+export async function resetFarmerPinDb({
+  rythuId,
+  securityAnswer,
+  pin,
+  confirmPin,
+  reenteredPin,
+} = {}) {
+  return apiFetch('/auth/reset-pin', {
+    method: 'POST',
+    body: {
+      rythuId: (rythuId || '').trim(),
+      securityAnswer,
+      pin,
+      confirmPin,
+      reenteredPin,
+    },
+  });
 }
 
 export async function logoutFarmerDb() {

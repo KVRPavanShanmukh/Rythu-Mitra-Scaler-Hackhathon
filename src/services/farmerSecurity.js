@@ -50,6 +50,10 @@ export function isValidSecurityAnswer(rawAnswer) {
   return normalizeSecurityAnswer(rawAnswer).length >= 2;
 }
 
+export function isValidPin(rawPin) {
+  return typeof rawPin === 'string' && /^\d{4}$/.test(rawPin.trim());
+}
+
 function getCryptoApi() {
   if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
     return globalThis.crypto;

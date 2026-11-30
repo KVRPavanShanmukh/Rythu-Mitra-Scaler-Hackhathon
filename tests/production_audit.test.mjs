@@ -19,7 +19,9 @@ import {
   closeDatabaseConnections,
   getDbClient,
   findFarmerByRythuId,
+  createFarmer,
 } from '../server/db/postgres.js';
+import { hashSecurityAnswer } from '../server/auth/serverCrypto.js';
 import { createProductionServer } from '../server/productionServer.js';
 import { runMigration } from '../server/scripts/migrateMongoToPostgres.js';
 
@@ -38,7 +40,7 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
   const { client } = getDbClient();
 
   // Clean test records
-  await client.query("DELETE FROM farmers WHERE rythu_id IN ('10293', '10294', '10295', '88771')");
+  await client.query("DELETE FROM farmers WHERE rythu_id IN ('10293', '10294', '10295', '88771', '77661')");
 
   const server = createProductionServer({ distDir: './dist' });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -47,13 +49,16 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
 
   try {
     // -------------------------------------------------------------------------
-    // 1. Audit Point 3 & 5: Register on Device 1, add Notes/History, logout, login
+    // 1. Audit Point 3 & 5: Register with 4-digit PIN (no auto-login), then log in, add Notes/History, logout, re-login
     // -------------------------------------------------------------------------
     const dev1Reg = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         customId: '10293',
+        pin: '4829',
+        confirmPin: '4829',
+        reenteredPin: '4829',
         farmerName: 'వెంకటేశ్వర రావు',
         securityQuestion: 'మీ మొదటి పాఠశాల పేరు ఏమిటి?',
         securityQuestionKey: 'school',
@@ -65,8 +70,23 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     });
     assert.equal(dev1Reg.status, 201);
     const dev1RegData = await dev1Reg.json();
-    const tokenDev1 = dev1RegData.sessionToken;
-    assert.ok(tokenDev1, 'Session token must be issued');
+    assert.equal(dev1RegData.requiresLogin, true, 'Signup must require explicit login afterwards');
+    assert.equal(dev1RegData.sessionToken, undefined, 'Signup must not auto-issue a session token');
+
+    // Explicit login after signup using Farmer ID + 4-digit PIN
+    const dev1FirstLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rythuId: '10293',
+        pin: '4829',
+      }),
+    });
+    assert.equal(dev1FirstLogin.status, 200);
+    const dev1LoginData = await dev1FirstLogin.json();
+    const tokenDev1 = dev1LoginData.sessionToken;
+    assert.ok(tokenDev1, 'Session token must be issued after login');
+    assert.equal(dev1LoginData.farmer.hasPin, true);
 
     // Device 1 saves notes and history
     const sampleNotes = [
@@ -100,13 +120,13 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     });
     assert.equal(deadDev1Profile.status, 401);
 
-    // Device 1 logs back in
+    // Device 1 logs back in with 4-digit PIN
     const dev1ReLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         rythuId: '10293',
-        securityAnswer: 'జిల్లా పరిషత్ ఉన్నత పాఠశాల',
+        pin: '4829',
       }),
     });
     assert.equal(dev1ReLogin.status, 200);
@@ -117,7 +137,7 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     // -------------------------------------------------------------------------
     // 2. Audit Point 4 & 5: Second Device Session (concurrent login & notes/history retrieval)
     // -------------------------------------------------------------------------
-    // Device 2 fetches security question in original Telugu
+    // Device 2 fetches auth metadata in original Telugu
     const dev2Question = await fetch(`${baseUrl}/api/auth/question`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -125,16 +145,17 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     });
     assert.equal(dev2Question.status, 200);
     const dev2QData = await dev2Question.json();
+    assert.equal(dev2QData.hasPin, true);
     assert.equal(dev2QData.securityQuestion, 'మీ మొదటి పాఠశాల పేరు ఏమిటి?');
     assert.equal(dev2QData.securityQuestionLanguage, 'te');
 
-    // Device 2 logs in with valid answer
+    // Device 2 logs in with valid 4-digit PIN
     const dev2Login = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         rythuId: '10293',
-        securityAnswer: '  జిల్లా పరిషత్ ఉన్నత పాఠశాల  ',
+        pin: '4829',
       }),
     });
     assert.equal(dev2Login.status, 200);
@@ -161,6 +182,9 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         customId: '10293', // already taken
+        pin: '1122',
+        confirmPin: '1122',
+        reenteredPin: '1122',
         farmerName: 'Imposter User',
         securityQuestion: 'Fake question?',
         securityAnswer: 'Hacker',
@@ -251,8 +275,62 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     const migratedFarmer = await findFarmerByRythuId('88771');
     assert.equal(migratedFarmer.farmerName, 'లక్ష్మి దేవి');
     assert.equal(migratedFarmer.securityQuestion, 'మీ అభిమాన పంట ఏది?');
+    assert.equal(migratedFarmer.hasPin, false);
+
+    // -------------------------------------------------------------------------
+    // 7. Legacy farmer without PIN: logs in with security question, gets notified, and can opt into 4-digit PIN
+    // -------------------------------------------------------------------------
+    await createFarmer({
+      rythuId: '77661',
+      farmerName: 'Legacy Farmer',
+      languageId: 'en',
+      securityQuestion: 'What is your village or hometown name?',
+      securityQuestionKey: 'village',
+      securityQuestionLanguage: 'en',
+      securityAnswerHash: await hashSecurityAnswer('Warangal'),
+    });
+
+    const legacyLookup = await fetch(`${baseUrl}/api/auth/question`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rythuId: '77661' }),
+    });
+    assert.equal(legacyLookup.status, 200);
+    const legacyLookupData = await legacyLookup.json();
+    assert.equal(legacyLookupData.hasPin, false);
+
+    const legacyLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rythuId: '77661', securityAnswer: 'Warangal' }),
+    });
+    assert.equal(legacyLogin.status, 200);
+    const legacyLoginData = await legacyLogin.json();
+    assert.equal(legacyLoginData.notifyPinSetup, true);
+    assert.equal(legacyLoginData.farmer.hasPin, false);
+
+    // Legacy farmer sets up 4-digit PIN
+    const setupPinRes = await fetch(`${baseUrl}/api/auth/setup-pin`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${legacyLoginData.sessionToken}`,
+      },
+      body: JSON.stringify({ pin: '0789', confirmPin: '0789', reenteredPin: '0789' }),
+    });
+    assert.equal(setupPinRes.status, 200);
+    const setupPinData = await setupPinRes.json();
+    assert.equal(setupPinData.farmer.hasPin, true);
+
+    // Subsequent login uses the new 4-digit PIN
+    const upgradedLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rythuId: '77661', pin: '0789' }),
+    });
+    assert.equal(upgradedLogin.status, 200);
   } finally {
-    await client.query("DELETE FROM farmers WHERE rythu_id IN ('10293', '10294', '10295', '88771')").catch(() => {});
+    await client.query("DELETE FROM farmers WHERE rythu_id IN ('10293', '10294', '10295', '88771', '77661')").catch(() => {});
     await new Promise((resolve) => server.close(resolve));
     await closeDatabaseConnections();
   }

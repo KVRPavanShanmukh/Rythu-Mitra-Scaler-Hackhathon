@@ -19,6 +19,8 @@ import {
   handleGetQuestion,
   handleLogin,
   handleLogout,
+  handleSetupPin,
+  handleResetPin,
   handleGetProfile,
   handleUpdateProfile,
 } from './auth/authHandler.js';
@@ -126,6 +128,14 @@ export function createProductionServer({ distDir = DEFAULT_DIST_DIR } = {}) {
     }
     if (pathname === '/api/auth/logout' && req.method === 'POST') {
       await handleLogout(req, res);
+      return;
+    }
+    if (pathname === '/api/auth/setup-pin' && req.method === 'POST') {
+      await handleSetupPin(req, res);
+      return;
+    }
+    if (pathname === '/api/auth/reset-pin' && req.method === 'POST') {
+      await handleResetPin(req, res);
       return;
     }
     if (pathname === '/api/farmer/profile') {

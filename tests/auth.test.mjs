@@ -20,14 +20,21 @@ import {
   isValidSecurityAnswer,
   hashSecurityAnswer,
   verifySecurityAnswer,
+  isValidPin,
+  hashAndEncryptPin,
+  decryptPinHash,
+  verifyEncryptedPin,
   generateSessionToken,
   PBKDF2_ITERATIONS,
   SALT_BYTES,
   KEY_LENGTH,
   ALGORITHM,
+  PIN_LENGTH,
+  PIN_CIPHER_ALGORITHM,
   MAX_AUTH_ATTEMPTS,
   LOCKOUT_DURATION_MS,
 } from '../server/auth/serverCrypto.js';
+import { UI_TRANSLATIONS } from '../src/services/i18n/translations.js';
 import { extractBearerToken } from '../server/auth/sessionStore.js';
 import { isPostgresConfigured, hashSessionToken } from '../server/db/postgres.js';
 import { createProductionServer } from '../server/productionServer.js';
@@ -209,6 +216,32 @@ test('7. Production server routes /api/auth and /api/farmer endpoints, returning
     const profileData = await profileRes.json();
     assert.equal(profileData.code, 'UNAUTHORIZED');
 
+    // 5b. POST /api/auth/setup-pin without token -> HTTP 401 UNAUTHORIZED
+    const setupPinUnauth = await fetch(`${baseUrl}/api/auth/setup-pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '1234', confirmPin: '1234', reenteredPin: '1234' }),
+    });
+    assert.equal(setupPinUnauth.status, 401);
+    const setupPinUnauthData = await setupPinUnauth.json();
+    assert.equal(setupPinUnauthData.code, 'UNAUTHORIZED');
+
+    // 5c. POST /api/auth/reset-pin without Database -> HTTP 503 DATABASE_UNAVAILABLE
+    const resetPinRes = await fetch(`${baseUrl}/api/auth/reset-pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rythuId: '12345',
+        securityAnswer: 'Guntur',
+        pin: '1234',
+        confirmPin: '1234',
+        reenteredPin: '1234',
+      }),
+    });
+    assert.equal(resetPinRes.status, 503);
+    const resetPinData = await resetPinRes.json();
+    assert.ok(resetPinData.code === 'DATABASE_UNAVAILABLE' || resetPinData.fallbackCode === 'MONGODB_UNAVAILABLE');
+
     // 6. Non-existent API route -> HTTP 404
     const unknownRes = await fetch(`${baseUrl}/api/unknown-endpoint`);
     assert.equal(unknownRes.status, 404);
@@ -230,4 +263,151 @@ test('7. Production server routes /api/auth and /api/farmer endpoints, returning
 test('8. LocalStorage migration utility safely handles missing browser storage', () => {
   const localFarmers = getLocalFarmers();
   assert.ok(Array.isArray(localFarmers));
+});
+
+test('9. Vercel serverless function handlers export valid handlers and handle HTTP methods cleanly', async () => {
+  const { default: healthzHandler } = await import('../api/healthz.js');
+  const { default: registerHandler } = await import('../api/auth/register.js');
+  const { default: questionHandler } = await import('../api/auth/question.js');
+  const { default: loginHandler } = await import('../api/auth/login.js');
+  const { default: logoutHandler } = await import('../api/auth/logout.js');
+  const { default: profileHandler } = await import('../api/farmer/profile.js');
+  const { default: ttsHandler } = await import('../api/tts.js');
+  const { default: ttsProvidersHandler } = await import('../api/tts/providers.js');
+
+  assert.equal(typeof healthzHandler, 'function');
+  assert.equal(typeof registerHandler, 'function');
+  assert.equal(typeof questionHandler, 'function');
+  assert.equal(typeof loginHandler, 'function');
+  assert.equal(typeof logoutHandler, 'function');
+  assert.equal(typeof profileHandler, 'function');
+  assert.equal(typeof ttsHandler, 'function');
+  assert.equal(typeof ttsProvidersHandler, 'function');
+
+  function createMockRes() {
+    let statusCode = 200;
+    const headers = {};
+    let body = '';
+    return {
+      get statusCode() { return statusCode; },
+      set statusCode(val) { statusCode = val; },
+      setHeader(k, v) { headers[k.toLowerCase()] = v; },
+      getHeader(k) { return headers[k.toLowerCase()]; },
+      end(data) { body = data; },
+      get body() { return body; },
+      get headers() { return headers; },
+    };
+  }
+
+  // 1. /api/healthz
+  const hRes = createMockRes();
+  await healthzHandler({ method: 'GET' }, hRes);
+  assert.equal(hRes.statusCode, 200);
+  const hData = JSON.parse(hRes.body);
+  assert.equal(hData.status, 'ok');
+  assert.equal(hData.platform, 'vercel');
+
+  // 2. Preflight OPTIONS on auth routes
+  const regOptRes = createMockRes();
+  await registerHandler({ method: 'OPTIONS' }, regOptRes);
+  assert.equal(regOptRes.statusCode, 204);
+
+  const profOptRes = createMockRes();
+  await profileHandler({ method: 'OPTIONS' }, profOptRes);
+  assert.equal(profOptRes.statusCode, 204);
+
+  // 3. Method rejection on wrong method
+  const getRegRes = createMockRes();
+  await registerHandler({ method: 'GET' }, getRegRes);
+  assert.equal(getRegRes.statusCode, 405);
+
+  const delProfRes = createMockRes();
+  await profileHandler({ method: 'DELETE' }, delProfRes);
+  assert.equal(delProfRes.statusCode, 405);
+
+  const { default: setupPinHandler } = await import('../api/auth/setup-pin.js');
+  const { default: resetPinHandler } = await import('../api/auth/reset-pin.js');
+  assert.equal(typeof setupPinHandler, 'function');
+  assert.equal(typeof resetPinHandler, 'function');
+
+  const setupOpt = createMockRes();
+  await setupPinHandler({ method: 'OPTIONS' }, setupOpt);
+  assert.equal(setupOpt.statusCode, 204);
+
+  const resetGet = createMockRes();
+  await resetPinHandler({ method: 'GET' }, resetGet);
+  assert.equal(resetGet.statusCode, 405);
+});
+
+test('10. 4-digit PIN validation, PBKDF2 hashing, and AES-256-GCM encryption/verification', async () => {
+  assert.equal(PIN_LENGTH, 4);
+  assert.equal(PIN_CIPHER_ALGORITHM, 'AES-256-GCM');
+
+  assert.equal(isValidPin('0042'), true);
+  assert.equal(isValidPin('9999'), true);
+  assert.equal(isValidPin('123'), false);
+  assert.equal(isValidPin('12345'), false);
+  assert.equal(isValidPin('12a4'), false);
+  assert.equal(isValidPin(''), false);
+  assert.equal(isValidPin(null), false);
+
+  const encryptedPin = await hashAndEncryptPin('0042');
+  assert.equal(encryptedPin.cipherAlgorithm, 'AES-256-GCM');
+  assert.equal(encryptedPin.hashAlgorithm, 'PBKDF2-SHA256');
+  assert.ok(encryptedPin.ivHex.length === 24);
+  assert.ok(encryptedPin.authTagHex.length === 32);
+  assert.ok(encryptedPin.ciphertextHex.length > 0);
+  assert.equal(JSON.stringify(encryptedPin).includes('0042'), false, 'Plaintext PIN must never appear');
+
+  const innerHash = decryptPinHash(encryptedPin);
+  assert.equal(innerHash.algorithm, 'PBKDF2-SHA256');
+  assert.equal(innerHash.iterations, 100000);
+  assert.equal(innerHash.saltHex.length, 32);
+  assert.equal(innerHash.hashHex.length, 64);
+
+  assert.equal(await verifyEncryptedPin('0042', encryptedPin), true);
+  assert.equal(await verifyEncryptedPin('0043', encryptedPin), false);
+  assert.equal(await verifyEncryptedPin('42', encryptedPin), false);
+
+  // Tampering detection via GCM auth tag
+  const tampered = {
+    ...encryptedPin,
+    ciphertextHex: `ff${encryptedPin.ciphertextHex.slice(2)}`,
+  };
+  assert.equal(await verifyEncryptedPin('0042', tampered), false);
+});
+
+test('11. All 5 languages provide complete 4-digit PIN auth translations', () => {
+  const requiredPinKeys = [
+    'farmerIdLabel',
+    'generateRandomBtn',
+    'createPinLabel',
+    'confirmPinLabel',
+    'continueToSecondCheckBtn',
+    'secondCheckTitle',
+    'secondCheckDesc',
+    'reenterPinLabel',
+    'completeSignupBtn',
+    'signupSuccessNotice',
+    'loginPinLabel',
+    'loginBtn',
+    'forgotPinBtn',
+    'resetPinTitle',
+    'legacyBannerTitle',
+    'legacyBannerDesc',
+    'legacySetupBtn',
+    'legacyDismissBtn',
+    'setupSuccessBanner',
+  ];
+
+  for (const lang of ['en', 'te', 'ta', 'kn', 'ml']) {
+    const setup = UI_TRANSLATIONS[lang]?.setup;
+    assert.ok(setup?.errors?.invalidPin, `Missing invalidPin error in ${lang}`);
+    assert.ok(setup?.errors?.pinMismatch, `Missing pinMismatch error in ${lang}`);
+    assert.ok(setup?.errors?.pinReentryMismatch, `Missing pinReentryMismatch error in ${lang}`);
+    for (const key of requiredPinKeys) {
+      assert.ok(setup?.pin?.[key], `Missing setup.pin.${key} in ${lang}`);
+    }
+    assert.ok(setup.pin.signupSuccessNotice('48291').includes('48291'));
+  }
 });

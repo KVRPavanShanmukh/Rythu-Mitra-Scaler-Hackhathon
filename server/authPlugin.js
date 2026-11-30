@@ -3,6 +3,8 @@ import {
   handleGetQuestion,
   handleLogin,
   handleLogout,
+  handleSetupPin,
+  handleResetPin,
   handleGetProfile,
   handleUpdateProfile,
 } from './auth/authHandler.js';
@@ -26,6 +28,14 @@ export function authPlugin() {
       }
       if (url === '/api/auth/logout' && req.method === 'POST') {
         await handleLogout(req, res);
+        return;
+      }
+      if (url === '/api/auth/setup-pin' && req.method === 'POST') {
+        await handleSetupPin(req, res);
+        return;
+      }
+      if (url === '/api/auth/reset-pin' && req.method === 'POST') {
+        await handleResetPin(req, res);
         return;
       }
       if (url === '/api/farmer/profile') {

@@ -24,6 +24,7 @@ import {
   findFarmerByRythuId,
   checkRythuIdExists,
   createFarmer,
+  setFarmerPin,
   updateFarmerProfile,
   recordFailedAttempt,
   clearFailedAttempts,
@@ -36,6 +37,9 @@ import {
   hashSecurityAnswer,
   verifySecurityAnswer,
   isValidSecurityAnswer,
+  isValidPin,
+  hashAndEncryptPin,
+  verifyEncryptedPin,
   generateSessionToken,
   MAX_AUTH_ATTEMPTS,
   LOCKOUT_DURATION_MS,
@@ -76,6 +80,39 @@ async function readJsonBody(req) {
 
 function isValidRythuId(id) {
   return typeof id === 'string' && /^\d{5,6}$/.test(id.trim());
+}
+
+/**
+ * Validates the 4-digit PIN, confirm PIN, and second-check re-entered PIN.
+ */
+function validatePinSetupPayload(body) {
+  const pin = typeof body?.pin === 'string' ? body.pin.trim() : '';
+  const confirmPin = typeof body?.confirmPin === 'string' ? body.confirmPin.trim() : '';
+  const reenteredPin = typeof body?.reenteredPin === 'string' ? body.reenteredPin.trim() : '';
+
+  if (!isValidPin(pin)) {
+    return {
+      ok: false,
+      code: 'INVALID_PIN',
+      error: 'Please enter a valid 4-digit numeric PIN.',
+    };
+  }
+  if (confirmPin !== pin) {
+    return {
+      ok: false,
+      code: 'PIN_MISMATCH',
+      error: 'PIN and Confirm PIN do not match.',
+    };
+  }
+  if (reenteredPin !== pin) {
+    return {
+      ok: false,
+      code: 'PIN_REENTRY_MISMATCH',
+      error: 'Second security verification failed. Please re-enter the exact 4-digit PIN.',
+    };
+  }
+
+  return { ok: true, pin };
 }
 
 /**
@@ -144,6 +181,9 @@ export async function handleRegister(req, res) {
 
   const {
     customId = '',
+    pin = '',
+    confirmPin = '',
+    reenteredPin = '',
     securityQuestion = '',
     securityQuestionKey = '',
     securityQuestionLanguage = '',
@@ -164,6 +204,14 @@ export async function handleRegister(req, res) {
     return jsonResponse(res, 400, {
       error: 'Please enter a security answer with at least 2 characters.',
       code: 'INVALID_SECURITY_ANSWER',
+    });
+  }
+
+  const pinValidation = validatePinSetupPayload({ pin, confirmPin, reenteredPin });
+  if (!pinValidation.ok) {
+    return jsonResponse(res, 400, {
+      error: pinValidation.error,
+      code: pinValidation.code,
     });
   }
 
@@ -190,7 +238,10 @@ export async function handleRegister(req, res) {
       rythuId = await generateUniqueRythuId();
     }
 
-    const securityAnswerHash = await hashSecurityAnswer(securityAnswer);
+    const [securityAnswerHash, pinHash] = await Promise.all([
+      hashSecurityAnswer(securityAnswer),
+      hashAndEncryptPin(pinValidation.pin),
+    ]);
     const validLanguages = ['en', 'te', 'ta', 'kn', 'ml'];
     const safeLang = validLanguages.includes(languageId) ? languageId : 'en';
 
@@ -202,6 +253,8 @@ export async function handleRegister(req, res) {
       securityQuestionKey: (securityQuestionKey || '').trim(),
       securityQuestionLanguage: (securityQuestionLanguage || safeLang).trim(),
       securityAnswerHash,
+      pinHash,
+      authMethod: 'pin',
       region: {
         stateId: region?.stateId || '',
         stateLabel: region?.stateLabel || '',
@@ -210,13 +263,13 @@ export async function handleRegister(req, res) {
       },
     });
 
-    const token = generateSessionToken();
-    await createDbSession(farmer.dbId, token);
-
+    // Signup does NOT auto-login; farmer must log in explicitly afterwards.
     return jsonResponse(res, 201, {
       rythuId,
       reassignedFrom,
-      sessionToken: token,
+      requiresLogin: true,
+      authMethod: 'pin',
+      message: 'Account created and secured. Please log in with your Farmer ID and 4-digit PIN.',
       farmer: {
         ...farmer,
         notes: [],
@@ -271,6 +324,8 @@ export async function handleGetQuestion(req, res) {
 
     return jsonResponse(res, 200, {
       rythuId: farmer.rythuId,
+      hasPin: Boolean(farmer.hasPin),
+      authMethod: farmer.authMethod || (farmer.hasPin ? 'pin' : 'security_question'),
       securityQuestion: farmer.securityQuestion,
       securityQuestionKey: farmer.securityQuestionKey,
       securityQuestionLanguage: farmer.securityQuestionLanguage,
@@ -299,18 +354,13 @@ export async function handleLogin(req, res) {
   }
 
   const rythuId = typeof body.rythuId === 'string' ? body.rythuId.trim() : '';
+  const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
   const securityAnswer = body.securityAnswer || '';
 
   if (!isValidRythuId(rythuId)) {
     return jsonResponse(res, 400, {
       error: 'Please enter a valid 5 or 6 digit Farmer ID.',
       code: 'INVALID_ID',
-    });
-  }
-  if (!isValidSecurityAnswer(securityAnswer)) {
-    return jsonResponse(res, 401, {
-      error: 'Verification failed. Please check your Farmer ID and security answer.',
-      code: 'AUTH_FAILED',
     });
   }
 
@@ -327,14 +377,31 @@ export async function handleLogin(req, res) {
       });
     }
 
-    const answerMatches = farmer
-      ? await verifySecurityAnswer(securityAnswer, farmer.securityAnswerHash)
-      : false;
-
-    if (!farmer || !answerMatches) {
-      if (farmer) await recordFailedAttempt(rythuId, MAX_AUTH_ATTEMPTS, LOCKOUT_DURATION_MS);
+    if (!farmer) {
       return jsonResponse(res, 401, {
-        error: 'Verification failed. Please check your Farmer ID and security answer.',
+        error: 'Verification failed. Please check your Farmer ID and credentials.',
+        code: 'AUTH_FAILED',
+      });
+    }
+
+    let verified = false;
+    if (farmer.hasPin && farmer.pinHash) {
+      if (isValidPin(pin)) {
+        verified = await verifyEncryptedPin(pin, farmer.pinHash);
+      }
+    } else {
+      // Legacy / previous farmers without a PIN continue to authenticate via security question
+      if (isValidSecurityAnswer(securityAnswer)) {
+        verified = await verifySecurityAnswer(securityAnswer, farmer.securityAnswerHash);
+      }
+    }
+
+    if (!verified) {
+      await recordFailedAttempt(rythuId, MAX_AUTH_ATTEMPTS, LOCKOUT_DURATION_MS);
+      return jsonResponse(res, 401, {
+        error: farmer.hasPin
+          ? 'Verification failed. Please check your Farmer ID and 4-digit PIN.'
+          : 'Verification failed. Please check your Farmer ID and security answer.',
         code: 'AUTH_FAILED',
       });
     }
@@ -349,11 +416,146 @@ export async function handleLogin(req, res) {
     return jsonResponse(res, 200, {
       sessionToken: token,
       farmer: safeProfile,
+      notifyPinSetup: !safeProfile.hasPin,
     });
   } catch (err) {
     console.error('[Rythu Mitra Auth] Login error:', err.message);
     return jsonResponse(res, 500, {
       error: 'Login failed. Please try again.',
+      code: 'SERVER_ERROR',
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/setup-pin
+// Allows authenticated legacy farmers to enable 4-digit PIN authentication
+// ---------------------------------------------------------------------------
+export async function handleSetupPin(req, res) {
+  const token = extractBearerToken(req.headers['authorization']);
+  if (!token) {
+    return jsonResponse(res, 401, {
+      error: 'Authentication required.',
+      code: 'UNAUTHORIZED',
+    });
+  }
+
+  if (!(await ensureDbConnected(res))) return;
+
+  try {
+    const session = await validateDbSession(token);
+    if (!session || !session.rythuId) {
+      return jsonResponse(res, 401, {
+        error: 'Authentication required.',
+        code: 'UNAUTHORIZED',
+      });
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      return jsonResponse(res, 400, { error: 'Invalid request body.', code: 'INVALID_BODY' });
+    }
+
+    const pinValidation = validatePinSetupPayload(body);
+    if (!pinValidation.ok) {
+      return jsonResponse(res, 400, {
+        error: pinValidation.error,
+        code: pinValidation.code,
+      });
+    }
+
+    const pinHash = await hashAndEncryptPin(pinValidation.pin);
+    const updated = await setFarmerPin(session.rythuId, pinHash);
+    if (!updated) {
+      return jsonResponse(res, 404, { error: 'Farmer profile not found.', code: 'NOT_FOUND' });
+    }
+
+    const fullProfile = await getFullFarmerProfile(session.rythuId);
+    return jsonResponse(res, 200, {
+      ok: true,
+      farmer: fullProfile,
+    });
+  } catch (err) {
+    console.error('[Rythu Mitra Auth] SetupPin error:', err.message);
+    return jsonResponse(res, 500, {
+      error: 'Could not save your 4-digit PIN. Please try again.',
+      code: 'SERVER_ERROR',
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/reset-pin
+// Allows a farmer who forgot their PIN to reset it via their security question
+// ---------------------------------------------------------------------------
+export async function handleResetPin(req, res) {
+  if (!(await ensureDbConnected(res))) return;
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    return jsonResponse(res, 400, { error: 'Invalid request body.', code: 'INVALID_BODY' });
+  }
+
+  const rythuId = typeof body.rythuId === 'string' ? body.rythuId.trim() : '';
+  const securityAnswer = body.securityAnswer || '';
+
+  if (!isValidRythuId(rythuId)) {
+    return jsonResponse(res, 400, {
+      error: 'Please enter a valid 5 or 6 digit Farmer ID.',
+      code: 'INVALID_ID',
+    });
+  }
+
+  const pinValidation = validatePinSetupPayload(body);
+  if (!pinValidation.ok) {
+    return jsonResponse(res, 400, {
+      error: pinValidation.error,
+      code: pinValidation.code,
+    });
+  }
+
+  try {
+    const farmer = await findFarmerByRythuId(rythuId, { selectSensitive: true });
+    const lockout = checkLockout(farmer);
+    if (lockout) {
+      return jsonResponse(res, 429, {
+        error: 'Too many incorrect attempts. Please wait before trying again.',
+        code: 'LOCKED_OUT',
+        remainingSeconds: lockout.remainingSeconds,
+      });
+    }
+
+    const answerMatches =
+      farmer && isValidSecurityAnswer(securityAnswer)
+        ? await verifySecurityAnswer(securityAnswer, farmer.securityAnswerHash)
+        : false;
+
+    if (!farmer || !answerMatches) {
+      if (farmer) await recordFailedAttempt(rythuId, MAX_AUTH_ATTEMPTS, LOCKOUT_DURATION_MS);
+      return jsonResponse(res, 401, {
+        error: 'Verification failed. Please check your Farmer ID and security answer.',
+        code: 'AUTH_FAILED',
+      });
+    }
+
+    await clearFailedAttempts(rythuId);
+    const pinHash = await hashAndEncryptPin(pinValidation.pin);
+    await setFarmerPin(rythuId, pinHash);
+
+    return jsonResponse(res, 200, {
+      ok: true,
+      rythuId,
+      requiresLogin: true,
+      message: 'Your 4-digit PIN has been updated. Please log in with your new PIN.',
+    });
+  } catch (err) {
+    console.error('[Rythu Mitra Auth] ResetPin error:', err.message);
+    return jsonResponse(res, 500, {
+      error: 'Could not reset PIN. Please try again.',
       code: 'SERVER_ERROR',
     });
   }

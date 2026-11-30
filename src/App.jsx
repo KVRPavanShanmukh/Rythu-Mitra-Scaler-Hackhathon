@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlaskConical, Loader2, Sprout } from 'lucide-react';
+import { CheckCircle2, FlaskConical, Loader2, ShieldCheck, Sprout, X } from 'lucide-react';
 import { FarmerSetupScreen } from './components/FarmerSetupScreen';
 import { Header } from './components/Header';
 import { HistoryView } from './components/HistoryView';
@@ -27,8 +27,11 @@ import {
   getSecurityQuestionFromServer,
   logoutFarmerDb,
   registerFarmerDb,
+  resetFarmerPinDb,
+  setupFarmerPinDb,
   updateFarmerProfileDb,
 } from './services/farmerApiDb';
+import { isValidPin } from './services/farmerSecurity';
 import {
   getLanguageConfig,
   normalizeLanguageId,
@@ -77,6 +80,15 @@ export function App() {
   const [isSetupBusy, setIsSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState(null);
   const [reassignedFromId, setReassignedFromId] = useState(null);
+  const [pendingLoginNotice, setPendingLoginNotice] = useState(null);
+  const [pinPromptDismissed, setPinPromptDismissed] = useState(false);
+  const [showPinSetupModal, setShowPinSetupModal] = useState(false);
+  const [legacyPin, setLegacyPin] = useState('');
+  const [legacyConfirmPin, setLegacyConfirmPin] = useState('');
+  const [legacyReenterPin, setLegacyReenterPin] = useState('');
+  const [legacyPinError, setLegacyPinError] = useState('');
+  const [legacyPinBusy, setLegacyPinBusy] = useState(false);
+  const [legacyPinSuccess, setLegacyPinSuccess] = useState(false);
   // null = unknown, true = configured, false = unavailable
   const [mongoAvailable, setMongoAvailable] = useState(null);
 
@@ -344,6 +356,15 @@ export function App() {
       ) {
         return t.setup.errors.missingAnswer;
       }
+      if (err?.code === 'INVALID_PIN') {
+        return t.setup.errors.invalidPin;
+      }
+      if (err?.code === 'PIN_MISMATCH') {
+        return t.setup.errors.pinMismatch;
+      }
+      if (err?.code === 'PIN_REENTRY_MISMATCH') {
+        return t.setup.errors.pinReentryMismatch;
+      }
       if (err?.code === 'AUTH_FAILED') {
         return t.setup.errors.verifyFailed;
       }
@@ -355,104 +376,69 @@ export function App() {
     [t]
   );
 
-  const handleRegisterRandom = useCallback(
-    async ({
-      securityQuestion,
-      securityQuestionId,
-      securityQuestionKey,
-      securityQuestionLanguage,
-      securityAnswer,
-    } = {}) => {
+  const registerWithPin = useCallback(
+    async (
+      {
+        customId = '',
+        pin = '',
+        confirmPin = '',
+        reenteredPin = '',
+        securityQuestion,
+        securityQuestionId,
+        securityQuestionKey,
+        securityQuestionLanguage,
+        securityAnswer,
+      } = {},
+      fallbackErrMsg
+    ) => {
       setSetupError(null);
       setReassignedFromId(null);
+      setPendingLoginNotice(null);
       setIsSetupBusy(true);
       try {
-        const { farmer: created, sessionToken, reassignedFrom } =
-          await registerFarmerDb({
-            securityQuestion,
-            securityQuestionKey: securityQuestionKey || securityQuestionId,
-            securityQuestionLanguage:
-              securityQuestionLanguage || languageIdRef.current,
-            securityAnswer,
-            languageId: languageIdRef.current,
-          });
+        const result = await registerFarmerDb({
+          customId,
+          pin,
+          confirmPin,
+          reenteredPin,
+          securityQuestion,
+          securityQuestionKey: securityQuestionKey || securityQuestionId,
+          securityQuestionLanguage:
+            securityQuestionLanguage || languageIdRef.current,
+          securityAnswer,
+          languageId: languageIdRef.current,
+        });
         setMongoAvailable(true);
-        sessionTokenRef.current = sessionToken;
-        const normalizedFarmer = {
-          ...created,
-          id: created.rythuId,
-          stateId: created.region?.stateId || '',
-          stateLabel: created.region?.stateLabel || '',
-          slangId: created.region?.slangId || '',
-          slangLabel: created.region?.slangLabel || '',
-        };
-        setSavedFarmerId(created.rythuId);
-        setFarmer(normalizedFarmer);
-        setReassignedFromId(reassignedFrom);
-        setHistoryItems([]);
-        setNotes([]);
-        setActiveConversationId('');
-        setSetupStep('region');
+        setReassignedFromId(result.reassignedFrom || null);
+        // Signup completed & stored; farmer must now log in explicitly.
+        setPendingLoginNotice({
+          rythuId: result.rythuId,
+          reassignedFrom: result.reassignedFrom || null,
+          securityQuestion,
+        });
+        return result;
       } catch (err) {
-        setSetupError(mapSetupAuthError(err, t.setup.errors.randomFailed));
+        setSetupError(mapSetupAuthError(err, fallbackErrMsg));
+        return null;
       } finally {
         setIsSetupBusy(false);
       }
     },
-    [mapSetupAuthError, t]
+    [mapSetupAuthError]
+  );
+
+  const handleRegisterRandom = useCallback(
+    (payload = {}) => registerWithPin(payload, t.setup.errors.randomFailed),
+    [registerWithPin, t]
   );
 
   const handleRegisterCustom = useCallback(
-    async ({
-      customId,
-      securityQuestion,
-      securityQuestionId,
-      securityQuestionKey,
-      securityQuestionLanguage,
-      securityAnswer,
-    } = {}) => {
-      setSetupError(null);
-      setReassignedFromId(null);
-      setIsSetupBusy(true);
-      try {
-        const { farmer: created, sessionToken, reassignedFrom } =
-          await registerFarmerDb({
-            customId,
-            securityQuestion,
-            securityQuestionKey: securityQuestionKey || securityQuestionId,
-            securityQuestionLanguage:
-              securityQuestionLanguage || languageIdRef.current,
-            securityAnswer,
-            languageId: languageIdRef.current,
-          });
-        setMongoAvailable(true);
-        sessionTokenRef.current = sessionToken;
-        const normalizedFarmer = {
-          ...created,
-          id: created.rythuId,
-          stateId: created.region?.stateId || '',
-          stateLabel: created.region?.stateLabel || '',
-          slangId: created.region?.slangId || '',
-          slangLabel: created.region?.slangLabel || '',
-        };
-        setSavedFarmerId(created.rythuId);
-        setFarmer(normalizedFarmer);
-        setReassignedFromId(reassignedFrom);
-        setHistoryItems([]);
-        setNotes([]);
-        setActiveConversationId('');
-        setSetupStep('region');
-      } catch (err) {
-        setSetupError(mapSetupAuthError(err, t.setup.errors.registerFailed));
-      } finally {
-        setIsSetupBusy(false);
-      }
-    },
-    [mapSetupAuthError, t]
+    (payload = {}) => registerWithPin(payload, t.setup.errors.registerFailed),
+    [registerWithPin, t]
   );
 
   const handleLookupExisting = useCallback(
-    async ({ farmerId, securityQuestionId, securityAnswer, useMongo = true, useDb = true } = {}) => {
+    async ({ farmerId, pin = '', securityQuestionId, securityAnswer, useMongo = true, useDb = true } = {}) => {
       setSetupError(null);
       setIsSetupBusy(true);
       try {
@@ -460,9 +446,13 @@ export function App() {
           // ── PostgreSQL Database path ──────────────────────────────────────────
           const { farmer: loaded } = await authenticateFarmerDb({
             rythuId: (farmerId || '').trim(),
+            pin,
             securityAnswer,
           });
           setMongoAvailable(true);
+          setPendingLoginNotice(null);
+          setPinPromptDismissed(false);
+          setLegacyPinSuccess(false);
           const normalizedFarmer = {
             ...loaded,
             id: loaded.rythuId,
@@ -617,6 +607,66 @@ export function App() {
     [t]
   );
 
+  const handleResetPin = useCallback(
+    async ({ rythuId, securityAnswer, pin, confirmPin, reenteredPin }) => {
+      try {
+        return await resetFarmerPinDb({
+          rythuId,
+          securityAnswer,
+          pin,
+          confirmPin,
+          reenteredPin,
+        });
+      } catch (err) {
+        throw new Error(mapSetupAuthError(err, t.setup.errors.verifyFailed));
+      }
+    },
+    [mapSetupAuthError, t]
+  );
+
+  const handleSetupLegacyPin = useCallback(
+    async (e) => {
+      e.preventDefault();
+      setLegacyPinError('');
+      if (!isValidPin(legacyPin)) {
+        setLegacyPinError(t.setup.errors.invalidPin);
+        return;
+      }
+      if (legacyConfirmPin !== legacyPin) {
+        setLegacyPinError(t.setup.errors.pinMismatch);
+        return;
+      }
+      if (legacyReenterPin !== legacyPin) {
+        setLegacyPinError(t.setup.errors.pinReentryMismatch);
+        return;
+      }
+
+      setLegacyPinBusy(true);
+      try {
+        const res = await setupFarmerPinDb({
+          pin: legacyPin,
+          confirmPin: legacyConfirmPin,
+          reenteredPin: legacyReenterPin,
+        });
+        if (res?.farmer) {
+          setFarmer((prev) => (prev ? { ...prev, ...res.farmer, hasPin: true, authMethod: 'pin' } : res.farmer));
+        } else {
+          setFarmer((prev) => (prev ? { ...prev, hasPin: true, authMethod: 'pin' } : prev));
+        }
+        setShowPinSetupModal(false);
+        setLegacyPin('');
+        setLegacyConfirmPin('');
+        setLegacyReenterPin('');
+        setLegacyPinSuccess(true);
+      } catch (err) {
+        setLegacyPinError(mapSetupAuthError(err, t.setup.errors.invalidPin));
+      } finally {
+        setLegacyPinBusy(false);
+      }
+    },
+    [legacyConfirmPin, legacyPin, legacyReenterPin, mapSetupAuthError, t]
+  );
+
   const handleSwitchFarmer = useCallback(() => {
     const activeId = farmerRef.current?.id;
     logoutFarmerDb().catch(() => {});
@@ -633,6 +683,11 @@ export function App() {
     setNotes([]);
     setSetupError(null);
     setReassignedFromId(null);
+    setPendingLoginNotice(null);
+    setPinPromptDismissed(false);
+    setShowPinSetupModal(false);
+    setLegacyPinSuccess(false);
+    setLegacyPinError('');
     setSetupStep('id');
   }, [clearMicError, resetTranscript, stopListening, stopSpeaking]);
 
@@ -1039,6 +1094,7 @@ export function App() {
           isBusy={isSetupBusy}
           error={setupError}
           reassignedFromId={reassignedFromId}
+          pendingLoginNotice={pendingLoginNotice}
           onSelectLanguage={handleSelectLanguage}
           onRequestLocationSuggestion={handleRequestLocationSuggestion}
           isLocating={isLocating}
@@ -1050,6 +1106,7 @@ export function App() {
           onRegisterCustom={handleRegisterCustom}
           onLookupExisting={handleLookupExisting}
           onLookupExistingStep1={handleLookupExistingStep1}
+          onResetPin={handleResetPin}
           onSelectRegion={handleSelectRegion}
         />
         {devVoiceTestPill}
@@ -1088,6 +1145,129 @@ export function App() {
         historyCount={historyItems.length}
         notesCount={notes.length}
       />
+
+      {legacyPinSuccess && (
+        <div className="mx-auto mt-3 w-full max-w-4xl px-4 sm:px-6">
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-[#BFE0C7] bg-[#E8F5EC] px-4 py-2.5 text-xs font-semibold text-[#145E2F]"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#1B7A3E]" aria-hidden="true" />
+              <span>{t.setup.pin.setupSuccessBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLegacyPinSuccess(false)}
+              className="rounded-lg p-1 text-[#145E2F] hover:bg-[#D7E8DA]"
+              aria-label="Dismiss"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {farmer && farmer.hasPin === false && !pinPromptDismissed && (
+        <div className="mx-auto mt-3 w-full max-w-4xl px-4 sm:px-6">
+          <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-[#92400E] shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" aria-hidden="true" />
+                <div>
+                  <p className="text-xs font-bold sm:text-sm">{t.setup.pin.legacyBannerTitle}</p>
+                  <p className="mt-0.5 text-xs text-[#78350F]">{t.setup.pin.legacyBannerDesc}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLegacyPinError('');
+                    setShowPinSetupModal((prev) => !prev);
+                  }}
+                  className="rounded-xl bg-[#1B7A3E] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#145E2F]"
+                >
+                  {t.setup.pin.legacySetupBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinPromptDismissed(true);
+                    setShowPinSetupModal(false);
+                  }}
+                  className="rounded-xl border border-[#FCD34D] bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] transition hover:bg-[#FEF3C7]"
+                >
+                  {t.setup.pin.legacyDismissBtn}
+                </button>
+              </div>
+            </div>
+
+            {showPinSetupModal && (
+              <form onSubmit={handleSetupLegacyPin} className="mt-3 space-y-2.5 border-t border-[#FDE68A] pt-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={legacyPin}
+                    onChange={(e) => {
+                      setLegacyPinError('');
+                      setLegacyPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    }}
+                    placeholder={t.setup.pin.createPinLabel}
+                    className="w-full rounded-xl border border-[#FCD34D] bg-white px-3 py-2 text-sm font-bold tracking-widest text-[#13301E] placeholder:text-xs placeholder:font-normal placeholder:tracking-normal focus:border-[#1B7A3E] focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={legacyConfirmPin}
+                    onChange={(e) => {
+                      setLegacyPinError('');
+                      setLegacyConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    }}
+                    placeholder={t.setup.pin.confirmPinLabel}
+                    className="w-full rounded-xl border border-[#FCD34D] bg-white px-3 py-2 text-sm font-bold tracking-widest text-[#13301E] placeholder:text-xs placeholder:font-normal placeholder:tracking-normal focus:border-[#1B7A3E] focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={legacyReenterPin}
+                    onChange={(e) => {
+                      setLegacyPinError('');
+                      setLegacyReenterPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    }}
+                    placeholder={t.setup.pin.reenterPinLabel}
+                    className="w-full rounded-xl border border-[#FCD34D] bg-white px-3 py-2 text-sm font-bold tracking-widest text-[#13301E] placeholder:text-xs placeholder:font-normal placeholder:tracking-normal focus:border-[#1B7A3E] focus:outline-none"
+                  />
+                </div>
+                {legacyPinError && (
+                  <p className="text-xs font-semibold text-red-700">{legacyPinError}</p>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={legacyPinBusy}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#145E2F] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#0F4824] disabled:opacity-50"
+                  >
+                    {legacyPinBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                    <span>{t.setup.pin.resetPinBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPinSetupModal(false)}
+                    className="rounded-xl px-3 py-1.5 text-xs font-semibold text-[#78350F] hover:underline"
+                  >
+                    {t.setup.pin.cancelBtn}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       <main className="flex flex-1 flex-col">
         {activeTab === 'speak' && (
