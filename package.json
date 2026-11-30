@@ -10,6 +10,7 @@
     "start": "node server/productionServer.js",
     "test": "node --test tests/multilingual.test.mjs tests/auth.test.mjs",
     "test:auth": "node --test tests/auth.test.mjs",
+    "test:audit": "node --test tests/production_audit.test.mjs",
     "test:multilingual": "node --test tests/multilingual.test.mjs"
   },
   "dependencies": {
