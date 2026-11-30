@@ -89,6 +89,8 @@ export const UI_TRANSLATIONS = {
           'Important: Please remember this question and answer. You will need them every time you verify and open your Farmer ID.',
         localSecurityNote:
           'Note: Your answer is stored as a salted hash in this browser cache (not a remote server database).',
+        sameScriptHint:
+          'Answers are saved in the exact language/script you type (Telugu, English, etc.), not converted to the app language. Type the exact same language/script when logging in.',
         verifyBtn: 'Verify & Open',
         questions: {
           village: 'What is your village or hometown name?',
@@ -350,6 +352,8 @@ export const UI_TRANSLATIONS = {
           'ముఖ్య గమనిక: మీరు ఇచ్చిన ప్రశ్న మరియు సమాధానాన్ని తప్పకుండా గుర్తుంచుకోండి. తర్వాత ఖాతా తెరవాలంటే ఇవి అవసరం.',
         localSecurityNote:
           'గమనిక: మీ సమాధానం సాధారణ అక్షరాల్లో కాకుండా సురక్షిత హాష్‌గా ఇదే బ్రౌజర్‌లో భద్రపరచబడుతుంది.',
+        sameScriptHint:
+          'మీరు తెలుగు లేదా English ఏ భాషలో సమాధానం టైప్ చేస్తే అదే భాషలో సేవ్ అవుతుంది (యాప్ భాషలోకి మారదు). మళ్లీ లాగిన్ అయ్యేటప్పుడు కూడా అదే భాషలో సమాధానం రాయండి.',
         verifyBtn: 'నిర్ధారించి తెరవండి',
         questions: {
           village: 'మీ గ్రామం లేదా ఊరి పేరు ఏమిటి?',
@@ -610,6 +614,8 @@ export const UI_TRANSLATIONS = {
           'முக்கியம்: இந்தக் கேள்வியையும் பதிலையும் நினைவில் கொள்ளுங்கள். மீண்டும் கணக்கைத் திறக்க இது தேவைப்படும்.',
         localSecurityNote:
           'குறிப்பு: உங்கள் பதில் நேரடி உரையாக அல்லாமல், பாதுகாப்பான ஹாஷ் வடிவில் இந்த உலாவியில் சேமிக்கப்படுகிறது.',
+        sameScriptHint:
+          'நீங்கள் தமிழ் அல்லது ஆங்கிலம் எந்த மொழியில் தட்டச்சு செய்கிறீர்களோ அதே எழுத்துவடிவில் சேமிக்கப்படும். உள்நுழையும்போதும் அதே மொழியில் பதிலளிக்கவும்.',
         verifyBtn: 'சரிபார்த்து திற',
         questions: {
           village: 'உங்கள் கிராமம் அல்லது ஊரின் பெயர் என்ன?',
@@ -871,6 +877,8 @@ export const UI_TRANSLATIONS = {
           'ಮುಖ್ಯ ಸೂಚನೆ: ಈ ಪ್ರಶ್ನೆ ಮತ್ತು ಉತ್ತರವನ್ನು ದಯವಿಟ್ಟು ನೆನಪಿಡಿ. ಮುಂದೆ ಖಾತೆ ತೆರೆಯಲು ಇವು ಬೇಕಾಗುತ್ತವೆ.',
         localSecurityNote:
           'ಗಮನಿಸಿ: ನಿಮ್ಮ ಉತ್ತರವು ನೇರ ಪಠ್ಯವಾಗಿರದೆ ಸುರಕ್ಷಿತ ಹ್ಯಾಶ್ ರೂಪದಲ್ಲಿ ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತದೆ.',
+        sameScriptHint:
+          'ನೀವು ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್ ಯಾವ ಭಾಷೆಯಲ್ಲಿ ಉತ್ತರ ಟೈಪ್ ಮಾಡುತ್ತೀರೋ ಅದೇ ಭಾಷೆಯಲ್ಲಿ ಉಳಿಯುತ್ತದೆ. ಲಾಗಿನ್ ಆಗುವಾಗಲೂ ಅದೇ ಭಾಷೆಯಲ್ಲಿ ಉತ್ತರ ನೀಡಿ.',
         verifyBtn: 'ಪರಿಶೀಲಿಸಿ ತೆರೆಯಿರಿ',
         questions: {
           village: 'ನಿಮ್ಮ ಗ್ರಾಮ ಅಥವಾ ಊರಿನ ಹೆಸರೇನು?',
@@ -1132,6 +1140,8 @@ export const UI_TRANSLATIONS = {
           'പ്രധാനം: ഈ ചോദ്യവും ഉത്തരവും ഓർത്തുവെക്കുക. അടുത്ത തവണ കർഷക ഐഡി തുറക്കാൻ ഇത് ആവശ്യമാണ്.',
         localSecurityNote:
           'ശ്രദ്ധിക്കുക: നിങ്ങളുടെ ഉത്തരം സാധാരണ ടെക്സ്റ്റായിട്ടല്ല, സുരക്ഷിത ഹാഷ് രൂപത്തിലാണ് ഈ ബ്രൗസറിൽ സൂക്ഷിക്കുന്നത്.',
+        sameScriptHint:
+          'നിങ്ങൾ മലയാളം അല്ലെങ്കിൽ ഇംഗ്ലീഷ് ഏത് ഭാഷയിലാണോ ഉത്തരം ടൈപ്പ് ചെയ്യുന്നത് അതേ ഭാഷയിൽ തന്നെയാണ് ഇത് സൂക്ഷിക്കുന്നത്. ലോഗിൻ ചെയ്യുമ്പോഴും അതേ ഭാഷയിൽ ടൈപ്പ് ചെയ്യുക.',
         verifyBtn: 'പരിശോധിച്ച് തുറക്കുക',
         questions: {
           village: 'നിങ്ങളുടെ ഗ്രാമത്തിന്റെയോ നാടിന്റെയോ പേരെന്താണ്?',

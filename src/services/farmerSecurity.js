@@ -33,10 +33,13 @@ export function isValidSecurityQuestionId(questionId) {
 
 /**
  * Consistent normalization across registration and login.
+ * Preserves whatever language/script the farmer typed (Telugu, English, Tamil, Kannada, Malayalam, etc.)
+ * without translating to the app display language, while removing invisible zero-width chars.
  */
 export function normalizeSecurityAnswer(rawAnswer) {
   if (typeof rawAnswer !== 'string') return '';
   return rawAnswer
+    .replace(/[\u200B\uFEFF]/g, '')
     .normalize('NFKC')
     .trim()
     .replace(/\s+/g, ' ')

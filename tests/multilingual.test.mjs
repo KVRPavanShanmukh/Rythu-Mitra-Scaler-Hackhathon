@@ -959,6 +959,70 @@ test('Farmer Authentication & Security: salted hashing, normalization, lockout, 
       }),
     (err) => err.code === 'LOCKED_OUT'
   );
+
+  // 7. Security answers are hashed strictly in the typed language/script (never converted to app languageId)
+  const regTeInEnApp = await registerFarmer({
+    customId: '22222',
+    securityQuestionId: 'village',
+    securityAnswer: 'ధర్మవరం',
+    languageId: 'en',
+  });
+  assert.equal(regTeInEnApp.farmer.id, '22222');
+  assert.equal(globalThis.localStorage.getItem('rythu_mitra_farmers_cache_v1').includes('ధర్మవరం'), false);
+  await logoutFarmerSession('22222');
+
+  // Typing English transliteration when registered in Telugu fails cleanly
+  await assert.rejects(
+    () =>
+      authenticateFarmer({
+        farmerId: '22222',
+        securityQuestionId: 'village',
+        securityAnswer: 'Dharmavaram',
+      }),
+    (err) => err.code === 'AUTH_FAILED'
+  );
+  // Typing exact Telugu script (including invisible BOM/ZWS stripped safely) logs in cleanly
+  const teLogin = await authenticateFarmer({
+    farmerId: '22222',
+    securityQuestionId: 'village',
+    securityAnswer: '\u200B  ధర్మవరం\uFEFF ',
+  });
+  assert.equal(teLogin.farmer.id, '22222');
+
+  // 8. English answer registered while app language is Telugu stays English, plus Tamil/Kannada/Malayalam scripts
+  const regEnInTeApp = await registerFarmer({
+    customId: '33333',
+    securityQuestionId: 'first_crop',
+    securityAnswer: '  Groundnut ',
+    languageId: 'te',
+  });
+  await logoutFarmerSession(regEnInTeApp.farmer.id);
+  const enLogin = await authenticateFarmer({
+    farmerId: '33333',
+    securityQuestionId: 'first_crop',
+    securityAnswer: 'groundnut',
+  });
+  assert.equal(enLogin.farmer.id, '33333');
+
+  for (const [id, qId, ans] of [
+    ['44444', 'village', 'தஞ்சாவூர்'],
+    ['55555', 'mother_name', 'ಮಂಡ್ಯ'],
+    ['66666', 'school', 'പാലക്കാട്'],
+  ]) {
+    await registerFarmer({
+      customId: id,
+      securityQuestionId: qId,
+      securityAnswer: ans,
+      languageId: 'en',
+    });
+    await logoutFarmerSession(id);
+    const verified = await authenticateFarmer({
+      farmerId: id,
+      securityQuestionId: qId,
+      securityAnswer: ans,
+    });
+    assert.equal(verified.farmer.id, id);
+  }
 });
 
 test('Government Schemes, Crop Disease Safety Rules, and General Agriculture multi-turn flows', () => {

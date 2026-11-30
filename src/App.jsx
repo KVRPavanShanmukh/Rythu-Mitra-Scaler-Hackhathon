@@ -358,6 +358,11 @@ export function App() {
         setFarmer(loaded);
         setHistoryItems(normalizedHistory);
         setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
+        if (loaded.slangId) {
+          setRegionId(
+            getRegionMeta(languageIdRef.current, loaded.slangId).regionId
+          );
+        }
 
         const savedConvId = getSavedActiveConversationId(loaded.id);
         setActiveConversationId(

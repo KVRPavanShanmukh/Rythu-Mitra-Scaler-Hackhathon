@@ -184,6 +184,11 @@ export function FarmerSetupScreen({
                 <p className="text-[11px] text-[#4B6855]">
                   {t.setup.security.localSecurityNote}
                 </p>
+                {t.setup.security.sameScriptHint && (
+                  <p className="text-[11px] font-medium text-[#145E2F]">
+                    {t.setup.security.sameScriptHint}
+                  </p>
+                )}
               </div>
 
               <button
@@ -304,6 +309,11 @@ export function FarmerSetupScreen({
                     <span>{t.setup.security.verifyBtn}</span>
                   </button>
                 </div>
+                {t.setup.security.sameScriptHint && (
+                  <p className="mt-1.5 text-[11px] font-medium text-[#4B6855]">
+                    {t.setup.security.sameScriptHint}
+                  </p>
+                )}
               </div>
             </form>
           </div>
