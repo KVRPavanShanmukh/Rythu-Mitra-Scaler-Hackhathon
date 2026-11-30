@@ -332,6 +332,12 @@ const LOCALE_PACK = {
       'Crop lodged due to heavy rain and wind',
       "Other / I don't know",
     ],
+    pestAndDrainageOptions: [
+      'Leaf/stem/sucking pests destroyed crop, and water stagnates during rain',
+      'Pests/disease destroyed crop, and field drains quickly without standing water',
+      'Pests plus flood/runoff risk in my field',
+      "Other / I don't know",
+    ],
     completionOptions: [
       'Future crop-loss action checklist',
       'Show official agriculture websites',
@@ -343,14 +349,29 @@ const LOCALE_PACK = {
       'Hello! I understand you want to avoid future losses and plan safer next crops rather than repeating compensation questions.\n\nSince Anantapuramu district was reorganized in April 2022 (forming Sri Sathya Sai district from parts of erstwhile Anantapuramu), could you clarify whether your farm falls in present-day Anantapuramu district, the Sri Sathya Sai / Rayalaseema belt, or specify your mandal/village?',
     askClarifyAnantapurVoice:
       'I understand you want to plan safer next crops rather than discuss compensation. Please clarify whether your land falls in present-day Anantapuramu district, Sri Sathya Sai belt, or name your mandal.',
-    step1FirstScreen: ({ locText, previousWasPaddy, isAnantapurBelt }) =>
-      `Hello! I am truly sorry that heavy rain damaged your ${previousWasPaddy ? 'paddy crop' : 'previous crop'}. Instead of repeating compensation questions, let us plan safer crop choices and precautions to reduce future risk.${
+    lossCauseIntro: {
+      rain: (cropWord) => `Hello! I am truly sorry that heavy rain damaged your ${cropWord}.`,
+      pest: (cropWord) => `Hello! I am truly sorry that pests or insects destroyed your ${cropWord}.`,
+      drought: (cropWord) => `Hello! I am truly sorry that drought or moisture shortage damaged your ${cropWord}.`,
+      unknown: (cropWord) => `Hello! I am truly sorry that your ${cropWord} was damaged.`,
+    },
+    finalIntro: {
+      rain: 'I understand how painful severe rain loss is, and here is your step-by-step planning summary rather than repeating compensation questions.',
+      pest: 'I understand how frustrating sudden pest/insect crop loss is, and here is your step-by-step crop rotation & protection summary rather than repeating compensation questions.',
+      drought: 'I understand how painful moisture-stress crop loss is, and here is your step-by-step resilient crop planning summary.',
+      unknown: 'Here is your step-by-step next-crop and risk-reduction planning summary rather than repeating compensation questions.',
+    },
+    step1FirstScreen: ({ locText, previousWasPaddy, isAnantapurBelt, priorLossCause = 'unknown' }) => {
+      const cropWord = previousWasPaddy ? 'paddy crop' : 'previous crop';
+      const introFn = LOCALE_PACK.en.lossCauseIntro[priorLossCause] || LOCALE_PACK.en.lossCauseIntro.unknown;
+      return `${introFn(cropWord)} Instead of repeating compensation questions, let us plan safer crop choices and precautions to reduce future risk.${
         locText ? `\n\nConfirmed location: ${locText}. ` : '\n\n'
       }${
         isAnantapurBelt
           ? 'Note that even within the same mandal or belt, soils, drainage, and water reliability differ field by field, so we will not recommend planting any crop based on location name alone until we understand your field conditions.'
           : 'Because soil texture, drainage, and water availability vary from field to field even within one mandal, we must check your land conditions before narrowing down candidate crops.'
-      }\n\nFirst, please tell me one detail: what is the irrigation availability on your field?`,
+      }\n\nFirst, please tell me one detail: what is the irrigation availability on your field?`;
+    },
     step1FirstVoice: ({ locText }) =>
       `I am sorry your crop was damaged. Without repeating compensation questions, let us check your field conditions${
         locText ? ` in ${locText}` : ''
@@ -365,6 +386,14 @@ const LOCALE_PACK = {
       `Understood (${acresLabel}). Which sowing season or approximate month are you planning to plant the next crop?`,
     askWaterloggingPrompt: (seasonLabel) =>
       `${seasonLabel === 'unknown' ? 'Noted that the sowing season is not finalized yet — I will include a seasonal verification warning.' : `Noted (${seasonLabel}).`} Looking back at the heavy-rain damage, what happened most on your field?`,
+    askPestAndDrainagePrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'Noted that the sowing season is not finalized yet — I will include a seasonal verification warning.' : `Noted (${seasonLabel}).`} Looking back at the pest damage you mentioned, what was the main field condition (and does water stand in your field when floods/rains hit)?`,
+    askFieldDrainageNeutralPrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'Noted that the sowing season is not finalized yet.' : `Noted (${seasonLabel}).`} How does your field handle heavy rain or water drainage?`,
+    pestPrecautionsBlock:
+      `• Pest-Cycle & Flood Resilience Precautions:\n` +
+      `  – Break the pest cycle by avoiding the exact same crop or same botanical host family back-to-back.\n` +
+      `  – Clean field bunds/crop residues before sowing and ask your RSK / Agriculture Officer for locally pest-tolerant varieties suited to your soil (never spray unverified chemical mixes).\n`,
     futureLossChecklistScreen: (hasLoc) =>
       `Immediate Action Checklist If a Future Crop Is Damaged${hasLoc ? ` (${hasLoc})` : ''}:\n\n1. Document evidence early: take clear, dated photos/videos across multiple parts of the damaged field before clearing.\n2. Record key details: note the weather date, crop stage, damage type (standing water, runoff washout, lodging, or post-rain disease), and approximate affected acres.\n3. Report locally right away: inform your nearest Rythu Seva Kendra (RSK) / Agriculture Officer promptly and keep sowing/crop registration records handy.\n4. Conditional insurance step (only if enrolled): if your crop has an active policy (such as PMFBY), inform the insurer/bank or check reporting rules via official PMFBY channels (pmfby.gov.in lists helpline 14447 — verify current rules and timelines for your policy window).\n5. Keep copies/acknowledgements of every submission. Notice: relief or insurance payouts depend strictly on official rules and field assessment and are never guaranteed beforehand.`,
     futureLossChecklistVoice:
@@ -385,6 +414,7 @@ const LOCALE_PACK = {
       acres: 'Farm size',
       season: 'Sowing season',
       waterlogging: 'Rain damage pattern',
+      pestHistory: 'Pest & field drainage condition',
     },
   },
   te: {
@@ -435,6 +465,12 @@ const LOCALE_PACK = {
       'భారీ వర్షం, గాలి వల్ల పంట పడిపోయింది',
       'ఇతర కారణం / తెలియదు',
     ],
+    pestAndDrainageOptions: [
+      'పురుగులు పంటను నాశనం చేశాయి, అలాగే వర్షం పడితే పొలంలో నీరు నిలుస్తుంది',
+      'పురుగులు మాత్రమే నష్టం చేశాయి, పొలంలో నీరు త్వరగా పోతుంది',
+      'పురుగులతో పాటు వరద / నీటి ప్రవాహ ప్రమాదం కూడా ఉంది',
+      'ఇతర కారణం / తెలియదు',
+    ],
     completionOptions: [
       'భవిష్యత్తులో నష్టం వస్తే ఏం చేయాలో చెక్‌లిస్ట్ చూపించు',
       'అధికారిక వ్యవసాయ వెబ్సైట్లు చూపించు',
@@ -446,8 +482,22 @@ const LOCALE_PACK = {
       'నమస్కారం అన్నయ్యా. మీరు పరిహారం గురించి కాకుండా వచ్చే పంట మరియు నష్టం రాకుండా తీసుకోవాల్సిన జాగ్రత్తల గురించి అడుగుతున్నారని అర్థమైంది.\n\nఏప్రిల్ 2022లో ఉమ్మడి అనంతపురం జిల్లా నుంచి శ్రీ సత్యసాయి జిల్లా ఏర్పడినందున, మీ పొలం ప్రస్తుత అనంతపురము జిల్లాలోకి వస్తుందా, శ్రీ సత్యసాయి జిల్లా ప్రాంతం (ఉదా: ధర్మవరం) లోకి వస్తుందా, లేక మీ మండలం పేరు స్పష్టంగా చెప్తారా?',
     askClarifyAnantapurVoice:
       'నమస్కారం అన్నయ్యా. మీరు వచ్చే పంట గురించి అడుగుతున్నారని అర్థమైంది. మీ పొలం ప్రస్తుత అనంతపురము జిల్లాలో ఉందా, లేక శ్రీ సత్యసాయి జిల్లా వైపు ఉన్న మీ మండలం పేరు చెప్తారా?',
-    step1FirstScreen: ({ locText, previousWasPaddy, isAnantapurBelt, isSriSathyaSai }) =>
-      `నమస్కారం అన్నయ్యా. మీ ${previousWasPaddy ? 'వరి' : 'ముందటి'} పంట భారీ వర్షాల వల్ల పూర్తిగా నష్టపోయిందని అర్థమైంది. మీకు పరిహారం గురించి మళ్లీ మళ్లీ అడగకుండా, వచ్చే పంటలో నష్టం తగ్గించుకోవడానికి సరైన ప్రణాళిక చూద్దాం.${
+    lossCauseIntro: {
+      rain: (cropWord) => `నమస్కారం అన్నయ్యా. మీ ${cropWord} భారీ వర్షాల వల్ల నష్టపోయిందని అర్థమైంది.`,
+      pest: (cropWord) => `నమస్కారం అన్నయ్యా. మీ ${cropWord} పురుగులు / తెగుళ్ల వల్ల నష్టపోయిందని అర్థమైంది.`,
+      drought: (cropWord) => `నమస్కారం అన్నయ్యా. మీ ${cropWord} కరువు / తేమ లోపం వల్ల నష్టపోయిందని అర్థమైంది.`,
+      unknown: (cropWord) => `నమస్కారం అన్నయ్యా. మీ ${cropWord} నష్టపోయిందని అర్థమైంది.`,
+    },
+    finalIntro: {
+      rain: 'భారీ వర్షం వల్ల పంట నష్టపోవడం చాలా బాధాకరం. పరిహారం ప్రశ్నలు మళ్లీ అడగకుండా, మీ పొలం వివరాల ఆధారంగా వచ్చే పంట ప్రణాళిక ఇక్కడ ఇస్తున్నాము:',
+      pest: 'పురుగుల దాడితో పంట నష్టపోవడం చాలా బాధాకరం. పరిహారం ప్రశ్నలు మళ్లీ అడగకుండా, పురుగుల చక్రాన్ని ఆపేలా మరియు మీ పొలం వివరాలకు తగినట్లుగా వచ్చే పంట ప్రణాళిక ఇక్కడ ఇస్తున్నాము:',
+      drought: 'నీటి ఎద్దడితో పంట నష్టపోవడం బాధాకరం. మీ పొలం వివరాల ఆధారంగా తట్టుకుని నిలబడే వచ్చే పంట ప్రణాళిక ఇక్కడ ఇస్తున్నాము:',
+      unknown: 'పరిహారం ప్రశ్నలు మళ్లీ అడగకుండా, మీ పొలం వివరాల ఆధారంగా వచ్చే పంట ప్రణాళిక ఇక్కడ ఇస్తున్నాము:',
+    },
+    step1FirstScreen: ({ locText, previousWasPaddy, isAnantapurBelt, isSriSathyaSai, priorLossCause = 'unknown' }) => {
+      const cropWord = previousWasPaddy ? 'వరి పంట' : 'ముందటి పంట';
+      const introFn = LOCALE_PACK.te.lossCauseIntro[priorLossCause] || LOCALE_PACK.te.lossCauseIntro.unknown;
+      return `${introFn(cropWord)} మీకు పరిహారం గురించి మళ్లీ మళ్లీ అడగకుండా, వచ్చే పంటలో నష్టం తగ్గించుకోవడానికి సరైన ప్రణాళిక చూద్దాం.${
         locText
           ? `\n\nమీరు చెప్పిన ప్రాంతం: ${locText}${isSriSathyaSai ? ' (ఏప్రిల్ 2022లో ఉమ్మడి అనంతపురం జిల్లా నుండి ఏర్పడిన జిల్లా)' : ''}. `
           : '\n\n'
@@ -455,7 +505,8 @@ const LOCALE_PACK = {
         isAnantapurBelt
           ? 'ఒకే మండలం లోపల కూడా ప్రతి పొలానికి నేల రకం, నీటి వసతి, డ్రైనేజీ పరిస్థితులు వేర్వేరుగా ఉంటాయి కాబట్టి కేవలం ఊరు/మండలం పేరుతోనే పంటను సిఫారసు చేయకూడదు.'
           : 'ప్రతి పొలంలో నేల రకం, నీటి సౌకర్యం, మురుగు నీరు పోయే వీలు మారుతుంది కాబట్టి ముందుగా మీ పొలం వివరాలు తెలుసుకున్న తర్వాతే పంటలను పరిశీలించాలి.'
-      }\n\nముందుగా ఒక విషయం చెప్పండి అన్నయ్యా: మీ భూమిలో నీటి సౌకర్యం ఎలా ఉంది? పూర్తిగా వర్షాధారమా, బోరు బావి ఉందా, లేక కాలువ నీరు అందుతుందా?`,
+      }\n\nముందుగా ఒక విషయం చెప్పండి అన్నయ్యా: మీ భూమిలో నీటి సౌకర్యం ఎలా ఉంది? పూర్తిగా వర్షాధారమా, బోరు బావి ఉందా, లేక కాలువ నీరు అందుతుందా?`;
+    },
     step1FirstVoice: ({ locText, isSriSathyaSai }) =>
       `నమస్కారం అన్నయ్యా. మీ పంట నష్టపోయిందని అర్థమైంది. పరిహారం గురించి కాకుండా వచ్చే పంటలో నష్టం తగ్గించుకోవడానికి మీ పొలం పరిస్థితి తెలుసుకుందాం.${
         isSriSathyaSai ? ` ${locText} ప్రాంతం నోట్ చేసుకున్నాను.` : locText ? ` ${locText} ప్రాంతం నోట్ చేసుకున్నాను.` : ''
@@ -470,6 +521,14 @@ const LOCALE_PACK = {
       `బాగుంది (${acresLabel}). వచ్చే పంటను మీరు ఏ సీజన్ లేదా ఏ నెలలో వేద్దాం అనుకుంటున్నారు?`,
     askWaterloggingPrompt: (seasonLabel) =>
       `${seasonLabel === 'unknown' ? 'సీజన్ ఇంకా ఖరారు కాలేదని నోట్ చేసుకున్నాను.' : `సరే (${seasonLabel}).`} ముందటి భారీ వర్షాల్లో మీ పొలంలో పంట నష్టం ప్రధానంగా దేనివల్ల జరిగింది?`,
+    askPestAndDrainagePrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'సీజన్ ఇంకా ఖరారు కాలేదని నోట్ చేసుకున్నాను.' : `సరే (${seasonLabel}).`} గత పంటలో పురుగుల నష్టం జరిగిందని చెప్పారు కదా — మీ పొలంలో ప్రధానంగా పరిస్థితి ఎలా ఉంది, అలాగే వర్షం లేదా వరద వస్తే నీరు నిలుస్తుందా?`,
+    askFieldDrainageNeutralPrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'సీజన్ ఇంకా ఖరారు కాలేదని నోట్ చేసుకున్నాను.' : `సరే (${seasonLabel}).`} మీ పొలంలో భారీ వర్షాలు లేదా వరద వచ్చినప్పుడు నీరు ఎలా పోతుంది?`,
+    pestPrecautionsBlock:
+      `• పురుగుల నివారణ & వరద తట్టుకునే జాగ్రత్తలు:\n` +
+      `  – ఒకే జాతి పంటను మళ్లీ మళ్లీ వేయకుండా పంట మార్పిడి (Crop Rotation) చేయడం వల్ల పాత పురుగుల చక్రం తెగిపోతుంది.\n` +
+      `  – విత్తే ముందే గట్లపై కలుపు, పాత పంట అవశేషాలు శుభ్రం చేసి, మీ ప్రాంతానికి తగిన తట్టుకునే విత్తన రకాలను RSK / వ్యవసాయ అధికారితో నిర్ధారించుకోండి (పొలం చూడకుండా మందులు వాడవద్దు).\n`,
     futureLossChecklistScreen: (hasLoc) =>
       `భవిష్యత్తులో వేరే పంట వేసినా నష్టం జరిగితే వెంటనే చేయాల్సిన పనులు${hasLoc ? ` (${hasLoc})` : ''}:\n\n1. వెంటనే ఆధారాలు తీయండి: పొలం శుభ్రం చేసే ముందే నష్టం జరిగిన భాగాలను తేదీ కనబడేలా ఫోటోలు/వీడియో తీయండి.\n2. వివరాలు రాసిపెట్టుకోండి: వర్షం/తుఫాను పడిన తేదీ, పంట ఏ దశలో ఉందో, ఏ రకమైన నష్టం (నీరు నిలవడమా, కొట్టుకుపోవడమా, గాలికి పడిపోవడమా) మరియు సుమారు ఎకరాల విస్తీర్ణం నోట్ చేసుకోండి.\n3. స్థానికంగా వెంటనే తెలపండి: సమీపంలోని రైతు సేవా కేంద్రం (RSK) / వ్యవసాయ అధికారికి ఆలస్యం చేయకుండా తెలియజేసి, ఈ-క్రాప్ నమోదు వివరాలు సరిచూసుకోండి.\n4. పంట బీమా ఉన్నట్లయితే మాత్రమే (షరతు): ఆ పంటకు యాక్టివ్ బీమా (PMFBY వంటిది) ఉంటేనే, పాలసీ గడువు లోపు మీ బ్యాంక్/బీమా సంస్థ లేదా అధికారిక PMFBY పోర్టల్ (pmfby.gov.in లో 14447 హెల్ప్‌లైన్ ఇవ్వబడింది — మీ పాలసీకి వర్తించే ప్రస్తుత నియమాలు సరిచూసుకోండి) ద్వారా వెంటనే రిపోర్ట్ చేయండి.\n5. రసీదులు భద్రపరచండి. గమనిక: ప్రభుత్వ పరిహారం లేదా బీమా సొమ్ము ఎవరికీ ముందుగా హామీ ఇవ్వబడదు — పూర్తిగా అధికారిక తనిఖీ, నిబంధనలపై ఆధారపడి ఉంటుంది.`,
     futureLossChecklistVoice:
@@ -490,6 +549,7 @@ const LOCALE_PACK = {
       acres: 'విస్తీర్ణం',
       season: 'విత్తే సీజన్',
       waterlogging: 'వర్ష నష్ట విధానం',
+      pestHistory: 'పురుగులు & డ్రైనేజీ స్థితి',
     },
   },
   ta: {
@@ -540,6 +600,12 @@ const LOCALE_PACK = {
       'கனமழை மற்றும் காற்றால் பயிர் சாய்ந்தது',
       'மற்றவை / தெரியாது',
     ],
+    pestAndDrainageOptions: [
+      'பூச்சி/நோய் பயிரை அழித்தது, மழை பெய்தால் தண்ணீரும் தேங்கும்',
+      'பூச்சி/நோய் மட்டுமே பாதித்தது, வயலில் தண்ணீர் விரைவாக வடியும்',
+      'பூச்சி பாதிப்புடன் வெள்ள நீர் பாயும் அபாயமும் உள்ளது',
+      'மற்றவை / தெரியாது',
+    ],
     completionOptions: [
       'எதிர்கால பயிர் சேதம் வந்தால் என்ன செய்ய வேண்டும்?',
       'அரசு வேளாண் இணையதளங்கள்',
@@ -551,10 +617,25 @@ const LOCALE_PACK = {
       'வணக்கம் விவசாயி! அரசு நிவாரணம் பற்றி அல்லாமல், அடுத்த பருவத்திற்கான பாதுகாப்பான மாற்றுப் பயிர் திட்டமிடல் குறித்து உதவுகிறேன்.\n\nஏப்ரல் 2022 நிர்வாக மாற்றத்தில் ஸ்ரீ சத்ய சாய் மாவட்டம் பிரிக்கப்பட்டதால், உங்கள் வயல் தற்போதைய அனந்தபூர் மாவட்டமா, ஸ்ரீ சத்ய சாய் (எ.கா. தர்மாவரம்) பகுதியா, அல்லது உங்கள் வட்டத்தின் பெயரைக் கூறுவீர்களா?',
     askClarifyAnantapurVoice:
       'வணக்கம்! நீங்கள் பாதுகாப்பான அடுத்த பயிரைத் திட்டமிட விரும்புகிறீர்கள் என்பது புரிந்தது. தற்போதைய அனந்தபூர் மாவட்டமா அல்லது தர்மாவரம் போன்ற வட்டமா என கூற முடியுமா?',
-    step1FirstScreen: ({ locText, previousWasPaddy }) =>
-      `வணக்கம் விவசாயி! கனமழையால் உங்கள் ${previousWasPaddy ? 'நெற்பயிர்' : 'முந்தைய பயிர்'} சேதமடைந்தது கேட்க மிகவும் வருத்தமாக உள்ளது. அரசு இழப்பீடு குறித்து மீண்டும் கேட்காமல், அடுத்த பருவத்தில் நஷ்டத்தைக் குறைக்கும் பாதுகாப்பான திட்டத்தைப் பார்ப்போம்.${
+    lossCauseIntro: {
+      rain: (cropWord) => `வணக்கம் விவசாயி! கனமழையால் உங்கள் ${cropWord} சேதமடைந்தது கேட்க மிகவும் வருத்தமாக உள்ளது.`,
+      pest: (cropWord) => `வணக்கம் விவசாயி! பூச்சி / நோய்த் தாக்குதலால் உங்கள் ${cropWord} சேதமடைந்தது கேட்க வருத்தமாக உள்ளது.`,
+      drought: (cropWord) => `வணக்கம் விவசாயி! வறட்சி / ஈரப்பதக் குறைவால் உங்கள் ${cropWord} பாதிக்கப்பட்டது கேட்க வருத்தமாக உள்ளது.`,
+      unknown: (cropWord) => `வணக்கம் விவசாயி! உங்கள் ${cropWord} சேதமடைந்தது கேட்க வருத்தமாக உள்ளது.`,
+    },
+    finalIntro: {
+      rain: 'கனமழையால் பயிர் இழந்தது மிகவும் வருத்தமானது. இழப்பீடு குறித்து மீண்டும் கேட்காமல், உங்கள் நிலத்தின் விவரங்களுக்கு ஏற்ப அடுத்த பருவப் பாதுகாப்புத் திட்டம் கீழே கொடுக்கப்பட்டுள்ளது:',
+      pest: 'பூச்சித் தாக்குதலால் பயிர் இழந்தது மிகவும் வருத்தமானது. இழப்பீடு குறித்து மீண்டும் கேட்காமல், பூச்சிச் சுழற்சியைத் தடுத்து உங்கள் வயலுக்கு ஏற்ப அடுத்த பயிரைத் திட்டமிடும் வழிகாட்டி கீழே உள்ளது:',
+      drought: 'வறட்சியால் பயிர் இழந்தது வருத்தமானது. உங்கள் நிலத்திற்கு ஏற்ப தாக்குப்பிடிக்கும் அடுத்த பருவத் திட்டம் கீழே உள்ளது:',
+      unknown: 'இழப்பீடு குறித்து மீண்டும் கேட்காமல், உங்கள் நிலத்தின் விவரங்களுக்கு ஏற்ப அடுத்த பருவப் பாதுகாப்புத் திட்டம் கீழே கொடுக்கப்பட்டுள்ளது:',
+    },
+    step1FirstScreen: ({ locText, previousWasPaddy, priorLossCause = 'unknown' }) => {
+      const cropWord = previousWasPaddy ? 'நெற்பயிர்' : 'முந்தைய பயிர்';
+      const introFn = LOCALE_PACK.ta.lossCauseIntro[priorLossCause] || LOCALE_PACK.ta.lossCauseIntro.unknown;
+      return `${introFn(cropWord)} அரசு இழப்பீடு குறித்து மீண்டும் கேட்காமல், அடுத்த பருவத்தில் நஷ்டத்தைக் குறைக்கும் பாதுகாப்பான திட்டத்தைப் பார்ப்போம்.${
         locText ? `\n\nகுறிக்கப்பட்ட இடம்: ${locText}. ` : '\n\n'
-      }ஒரே வட்டத்திற்குள்ளேயே வயலுக்கு வயல் மண் வகை, வடிகால் மற்றும் நீர் வசதி மாறுபடும் என்பதால் ஊர் பெயரை மட்டும் வைத்து பயிர் பரிந்துரை செய்யக் கூடாது.\n\nமுதலில் ஒரு தகவல் கூறுங்கள்: உங்கள் நிலத்தில் நீர்ப்பாசன வசதி எப்படி உள்ளது?`,
+      }ஒரே வட்டத்திற்குள்ளேயே வயலுக்கு வயல் மண் வகை, வடிகால் மற்றும் நீர் வசதி மாறுபடும் என்பதால் ஊர் பெயரை மட்டும் வைத்து பயிர் பரிந்துரை செய்யக் கூடாது.\n\nமுதலில் ஒரு தகவல் கூறுங்கள்: உங்கள் நிலத்தில் நீர்ப்பாசன வசதி எப்படி உள்ளது?`;
+    },
     step1FirstVoice: ({ locText }) =>
       `பயிர் சேதத்திற்கு வருந்துகிறேன். இழப்பீடு பற்றி அல்லாமல் உங்கள் நிலச் சூழலைத் தெரிந்து கொண்டு அடுத்த பயிரைத் திட்டமிடுவோம்${
         locText ? ` (${locText})` : ''
@@ -569,6 +650,14 @@ const LOCALE_PACK = {
       `சரி (${acresLabel}). அடுத்த பயிரை எந்த பருவம் அல்லது மாதத்தில் விதைக்கத் திட்டமிடுகிறீர்கள்?`,
     askWaterloggingPrompt: (seasonLabel) =>
       `${seasonLabel === 'unknown' ? 'விதைப்புப் பருவம் இன்னும் முடிவு செய்யப்படவில்லை எனக் குறிக்கப்பட்டது.' : `நல்லது (${seasonLabel}).`} கடந்த மழையில் வயலில் முக்கியமாக என்ன பாதிப்பு ஏற்பட்டது?`,
+    askPestAndDrainagePrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'விதைப்புப் பருவம் இன்னும் முடிவு செய்யப்படவில்லை எனக் குறிக்கப்பட்டது.' : `நல்லது (${seasonLabel}).`} கடந்த பயிரில் பூச்சித் தாக்குதல் ஏற்பட்டதாகக் கூறினீர்கள் — வயலில் மழை பெய்தால் தண்ணீர் தேங்குமா அல்லது எளிதில் வடியுமா?`,
+    askFieldDrainageNeutralPrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'விதைப்புப் பருவம் இன்னும் முடிவு செய்யப்படவில்லை.' : `நல்லது (${seasonLabel}).`} கனமழை வந்தால் உங்கள் வயலில் தண்ணீர் எவ்வாறு வடிகிறது?`,
+    pestPrecautionsBlock:
+      `• பூச்சி சுழற்சி & வெள்ள முன்னெச்சரிக்கை:\n` +
+      `  – ஒரே குடும்பப் பயிரை தொடர்ந்து போடாமல் பயிர் சுழற்சி செய்வது பூச்சித் தாக்குதலைக் குறைக்கும்.\n` +
+      `  – விதைப்பதற்கு முன் வரப்புகளையும் பயிர் எச்சங்களையும் சுத்தம் செய்து, உள்ளூர் வேளாண் அலுவலரிடம் பொருத்தமான இரகத்தை உறுதிப்படுத்தவும்.\n`,
     futureLossChecklistScreen: (hasLoc) =>
       `எதிர்காலப் பயிர் சேதமடைந்தால் உடனடியாக செய்ய வேண்டியவை${hasLoc ? ` (${hasLoc})` : ''}:\n\n1. தேதியுடன் புகைப்படம்/வீடியோ: வயலைச் சுத்தம் செய்வதற்கு முன்பு சேதமடைந்த பகுதிகளை தெளிவாகப் படம் பிடியுங்கள்.\n2. விவரங்களைக் குறிக்கவும்: மழை தேதி, பயிர் நிலை, பாதிப்பு வகை (தண்ணீர் தேங்குதல், வெள்ளத்தில் அடித்துச் செல்லுதல், பயிர் சாய்தல்) மற்றும் தோராயமான ஏக்கர் அளவை எழுதி வையுங்கள்.\n3. உடனடி தகவல்: அருகிலுள்ள வேளாண் விரிவாக்க மையம் / வேளாண் அலுவலரிடம் விரைவில் தெரிவித்து பயிர் சாகுபடி பதிவைச் சரிபார்க்கவும்.\n4. பயிர் காப்பீடு இருந்தால் மட்டும் (நிபந்தனை): செயலில் உள்ள காப்பீட்டுத் திட்டம் (PMFBY) இருந்தால் காலக்கெடுவுக்குள் வங்கி / காப்பீட்டு நிறுவனம் அல்லது pmfby.gov.in (உதவி எண் 14447 — உங்கள் பாலிசி விதிகளைச் சரிபார்க்கவும்) மூலம் தெரிவிக்கவும்.\n5. ரசீதுகளைப் பாதுகாக்கவும். குறிப்பு: இழப்பீடு அல்லது காப்பீட்டுத் தொகை அரசு விதிகள் மற்றும் கள ஆய்வைச் சார்ந்தது; முன்கூட்டியே உறுதி அளிக்க இயலாது.`,
     futureLossChecklistVoice:
@@ -589,6 +678,7 @@ const LOCALE_PACK = {
       acres: 'நில அளவு',
       season: 'விதைப்புப் பருவம்',
       waterlogging: 'மழை சேத நிலை',
+      pestHistory: 'பூச்சி & வடிகால் நிலை',
     },
   },
   kn: {
@@ -639,6 +729,12 @@ const LOCALE_PACK = {
       'ಭಾರಿ ಮಳೆ ಮತ್ತು ಗಾಳಿಗೆ ಬೆಳೆ ಬಿದ್ದಿತು',
       'ಇತರೆ / ಗೊತ್ತಿಲ್ಲ',
     ],
+    pestAndDrainageOptions: [
+      'ಕೀಟ/ರೋಗ ಬೆಳೆಯನ್ನು ಹಾಳುಮಾಡಿತು ಮತ್ತು ಮಳೆ ಬಂದಾಗ ನೀರು ನಿಲ್ಲುತ್ತದೆ',
+      'ಕೀಟ/ರೋಗ ಮಾತ್ರ ಬಾಧಿಸಿತು, ಹೊಲದಿಂದ ನೀರು ಬೇಗನೆ ಬಸಿದುಹೋಗುತ್ತದೆ',
+      'ಕೀಟದ ಜೊತೆಗೆ ಪ್ರವಾಹ/ನೀರು ಹರಿಯುವ ಅಪಾಯವೂ ಇದೆ',
+      'ಇತರೆ / ಗೊತ್ತಿಲ್ಲ',
+    ],
     completionOptions: [
       'ಮುಂದೆ ಬೆಳೆ ಹಾನಿಯಾದರೆ ಏನು ಮಾಡಬೇಕು (ಚೆಕ್‌ಲಿಸ್ಟ್)',
       'ಅಧಿಕೃತ ಕೃಷಿ ವೆಬ್‌ಸೈಟ್‌ಗಳು',
@@ -650,10 +746,25 @@ const LOCALE_PACK = {
       'ನಮಸ್ಕಾರ ರೈತರೇ. ನೀವು ಪರಿಹಾರದ ಬಗ್ಗೆ ಅಲ್ಲದೆ, ಮುಂದಿನ ಬೆಳೆ ಮತ್ತು ನಷ್ಟ ತಡೆಗಟ್ಟುವ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ ಎಂದು ತಿಳಿಯಿತು.\n\nಏಪ್ರಿಲ್ 2022 ರಲ್ಲಿ ಶ್ರೀ ಸತ್ಯ ಸಾಯಿ ಜಿಲ್ಲೆ ರಚನೆಯಾದ ಕಾರಣ, ನಿಮ್ಮ ಜಮೀನು ಪ್ರಸ್ತುತ ಅನಂತಪುರ ಜಿಲ್ಲೆಯಲ್ಲಿದೆಯೇ, ಶ್ರೀ ಸತ್ಯ ಸಾಯಿ ಜಿಲ್ಲೆ (ಉದಾ: ಧರ್ಮಾವರಂ) ಕಡೆಯೇ, ಅಥವಾ ನಿಮ್ಮ ತಾಲ್ಲೂಕಿನ ಹೆಸರನ್ನು ತಿಳಿಸುತ್ತೀರಾ?',
     askClarifyAnantapurVoice:
       'ನಮಸ್ಕಾರ ರೈತರೇ. ಮುಂದಿನ ಸುರಕ್ಷಿತ ಬೆಳೆ ಆಯ್ಕೆಗೆ, ಪ್ರಸ್ತುತ ಅನಂತಪುರ ಜಿಲ್ಲೆಯೇ ಅಥವಾ ಧರ್ಮಾವರಂ ತರಹದ ತಾಲ್ಲೂಕೇ ಎಂದು ದಯವಿಟ್ಟು ತಿಳಿಸಿ.',
-    step1FirstScreen: ({ locText, previousWasPaddy }) =>
-      `ನಮಸ್ಕಾರ ರೈತರೇ! ಭಾರಿ ಮಳೆಯಿಂದ ನಿಮ್ಮ ${previousWasPaddy ? 'ಭತ್ತದ ಬೆಳೆ' : 'ಹಿಂದಿನ ಬೆಳೆ'} ಹಾನಿಯಾದದ್ದು ಕೇಳಿ ಬೇಸರವಾಯಿತು. ಪರಿಹಾರದ ಪ್ರಶ್ನೆಗಳನ್ನು ಮತ್ತೆ ಕೇಳದೆ, ಮುಂದಿನ ಬೆಳೆಯಲ್ಲಿ ನಷ್ಟ ಕಡಿಮೆ ಮಾಡಲು ಸುರಕ್ಷಿತ ಯೋಜನೆಯನ್ನು ರೂಪಿಸೋಣ.${
+    lossCauseIntro: {
+      rain: (cropWord) => `ನಮಸ್ಕಾರ ರೈತರೇ! ಭಾರಿ ಮಳೆಯಿಂದ ನಿಮ್ಮ ${cropWord} ಹಾನಿಯಾದದ್ದು ಕೇಳಿ ಬೇಸರವಾಯಿತು.`,
+      pest: (cropWord) => `ನಮಸ್ಕಾರ ರೈತರೇ! ಕೀಟ/ಹುಳ ಬಾಧೆಯಿಂದ ನಿಮ್ಮ ${cropWord} ಹಾನಿಯಾದದ್ದು ಕೇಳಿ ಬೇಸರವಾಯಿತು.`,
+      drought: (cropWord) => `ನಮಸ್ಕಾರ ರೈತರೇ! ಬರಗಾಲ ಅಥವಾ ತೇವಾಂಶ ಕೊರತೆಯಿಂದ ನಿಮ್ಮ ${cropWord} ಹಾನಿಯಾದದ್ದು ಬೇಸರವಾಯಿತು.`,
+      unknown: (cropWord) => `ನಮಸ್ಕಾರ ರೈತರೇ! ನಿಮ್ಮ ${cropWord} ಹಾನಿಯಾದದ್ದು ಕೇಳಿ ಬೇಸರವಾಯಿತು.`,
+    },
+    finalIntro: {
+      rain: 'ಭಾರಿ ಮಳೆಯಿಂದ ಬೆಳೆ ಹಾನಿಯಾದದ್ದು ತುಂಬಾ ನೋವಿನ ಸಂಗತಿ. ಪರಿಹಾರದ ಪ್ರಶ್ನೆಗಳನ್ನು ಮತ್ತೆ ಕೇಳದೆ, ನಿಮ್ಮ ಹೊಲದ ಮಾಹಿತಿ ಆಧರಿಸಿ ಮುಂದಿನ ಬೆಳೆ ಮತ್ತು ಸುರಕ್ಷತಾ ಯೋಜನೆಯನ್ನು ಇಲ್ಲಿ ನೀಡಿದ್ದೇವೆ:',
+      pest: 'ಕೀಟ ಬಾಧೆಯಿಂದ ಬೆಳೆ ನಷ್ಟವಾದದ್ದು ನೋವಿನ ಸಂಗತಿ. ಪರಿಹಾರದ ಪ್ರಶ್ನೆಗಳನ್ನು ಮತ್ತೆ ಕೇಳದೆ, ಕೀಟ ಚಕ್ರವನ್ನು ತಡೆಯುವ ಮತ್ತು ನಿಮ್ಮ ಹೊಲಕ್ಕೆ ಹೊಂದಿಕೊಳ್ಳುವ ಮುಂದಿನ ಬೆಳೆ ಯೋಜನೆಯನ್ನು ಇಲ್ಲಿ ನೀಡಿದ್ದೇವೆ:',
+      drought: 'ಬರಗಾಲದಿಂದ ಬೆಳೆ ಹಾನಿಯಾದದ್ದು ನೋವಿನ ಸಂಗತಿ. ನಿಮ್ಮ ಹೊಲದ ಪರಿಸ್ಥಿತಿಗೆ ತಕ್ಕ ಮುಂದಿನ ಬೆಳೆ ಯೋಜನೆಯನ್ನು ಇಲ್ಲಿ ನೀಡಿದ್ದೇವೆ:',
+      unknown: 'ಪರಿಹಾರದ ಪ್ರಶ್ನೆಗಳನ್ನು ಮತ್ತೆ ಕೇಳದೆ, ನಿಮ್ಮ ಹೊಲದ ಮಾಹಿತಿ ಆಧರಿಸಿ ಮುಂದಿನ ಬೆಳೆ ಮತ್ತು ಸುರಕ್ಷತಾ ಯೋಜನೆಯನ್ನು ಇಲ್ಲಿ ನೀಡಿದ್ದೇವೆ:',
+    },
+    step1FirstScreen: ({ locText, previousWasPaddy, priorLossCause = 'unknown' }) => {
+      const cropWord = previousWasPaddy ? 'ಭತ್ತದ ಬೆಳೆ' : 'ಹಿಂದಿನ ಬೆಳೆ';
+      const introFn = LOCALE_PACK.kn.lossCauseIntro[priorLossCause] || LOCALE_PACK.kn.lossCauseIntro.unknown;
+      return `${introFn(cropWord)} ಪರಿಹಾರದ ಪ್ರಶ್ನೆಗಳನ್ನು ಮತ್ತೆ ಕೇಳದೆ, ಮುಂದಿನ ಬೆಳೆಯಲ್ಲಿ ನಷ್ಟ ಕಡಿಮೆ ಮಾಡಲು ಸುರಕ್ಷಿತ ಯೋಜನೆಯನ್ನು ರೂಪಿಸೋಣ.${
         locText ? `\n\nತಿಳಿಸಿದ ಸ್ಥಳ: ${locText}. ` : '\n\n'
-      }ಒಂದೇ ತಾಲ್ಲೂಕಿನಲ್ಲೂ ಹೊಲದಿಂದ ಹೊಲಕ್ಕೆ ಮಣ್ಣು, ನೀರು ಬಸಿದುಹೋಗುವ ವ್ಯವಸ್ಥೆ ಮತ್ತು ನೀರಾವರಿ ಸೌಲಭ್ಯ ಭಿನ್ನವಾಗಿರುವುದರಿಂದ, ಕೇವಲ ಊರಿನ ಹೆಸರಿನ ಆಧಾರದ ಮೇಲೆ ಬೆಳೆ ಸೂಚಿಸುವುದು ಸರಿಯಲ್ಲ.\n\nಮೊದಲು ಒಂದು ವಿಷಯ ತಿಳಿಸಿ: ನಿಮ್ಮ ಹೊಲಕ್ಕೆ ನೀರಾವರಿ ಸೌಲಭ್ಯ ಹೇಗಿದೆ?`,
+      }ಒಂದೇ ತಾಲ್ಲೂಕಿನಲ್ಲೂ ಹೊಲದಿಂದ ಹೊಲಕ್ಕೆ ಮಣ್ಣು, ನೀರು ಬಸಿದುಹೋಗುವ ವ್ಯವಸ್ಥೆ ಮತ್ತು ನೀರಾವರಿ ಸೌಲಭ್ಯ ಭಿನ್ನವಾಗಿರುವುದರಿಂದ, ಕೇವಲ ಊರಿನ ಹೆಸರಿನ ಆಧಾರದ ಮೇಲೆ ಬೆಳೆ ಸೂಚಿಸುವುದು ಸರಿಯಲ್ಲ.\n\nಮೊದಲು ಒಂದು ವಿಷಯ ತಿಳಿಸಿ: ನಿಮ್ಮ ಹೊಲಕ್ಕೆ ನೀರಾವರಿ ಸೌಲಭ್ಯ ಹೇಗಿದೆ?`;
+    },
     step1FirstVoice: ({ locText }) =>
       `ಬೆಳೆ ಹಾನಿಗೆ ವಿಷಾದವಿದೆ. ಪರಿಹಾರದ ಪ್ರಶ್ನೆಗಳಿಲ್ಲದೆ ನಿಮ್ಮ ಹೊಲದ ಸ್ಥಿತಿ ತಿಳಿದು ಮುಂದಿನ ಬೆಳೆ ಯೋಜನೆ ಮಾಡೋಣ${
         locText ? ` (${locText})` : ''
@@ -668,6 +779,14 @@ const LOCALE_PACK = {
       `ಸರಿ (${acresLabel}). ಮುಂದಿನ ಬೆಳೆಯನ್ನು ಯಾವ ಋತು ಅಥವಾ ತಿಂಗಳಲ್ಲಿ ಬಿತ್ತನೆ ಮಾಡುತ್ತೀರಿ?`,
     askWaterloggingPrompt: (seasonLabel) =>
       `${seasonLabel === 'unknown' ? 'ಬಿತ್ತನೆ ಋತು ಇನ್ನೂ ನಿರ್ಧಾರವಾಗಿಲ್ಲ ಎಂದು ದಾಖಲಿಸಲಾಗಿದೆ.' : `ಸರಿ (${seasonLabel}).`} ಹಿಂದಿನ ಮಳೆಯಲ್ಲಿ ಮುಖ್ಯವಾಗಿ ಯಾವ ತೊಂದರೆ ಉಂಟಾಯಿತು?`,
+    askPestAndDrainagePrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'ಬಿತ್ತನೆ ಋತು ಇನ್ನೂ ನಿರ್ಧಾರವಾಗಿಲ್ಲ ಎಂದು ದಾಖಲಿಸಲಾಗಿದೆ.' : `ಸರಿ (${seasonLabel}).`} ಕೀಟ ಬಾಧೆಯಿಂದ ನಷ್ಟವಾಗಿದೆ ಎಂದಿದ್ದೀರಿ — ಮಳೆ ಬಂದಾಗ ನಿಮ್ಮ ಹೊಲದಲ್ಲಿ ನೀರು ನಿಲ್ಲುತ್ತದೆಯೇ ಅಥವಾ ಬೇಗ ಹರಿದುಹೋಗುತ್ತದೆಯೇ?`,
+    askFieldDrainageNeutralPrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'ಬಿತ್ತನೆ ಋತು ಇನ್ನೂ ನಿರ್ಧಾರವಾಗಿಲ್ಲ.' : `ಸರಿ (${seasonLabel}).`} ಭಾರಿ ಮಳೆ ಬಂದಾಗ ನಿಮ್ಮ ಹೊಲದಲ್ಲಿ ನೀರು ಹೇಗೆ ಹರಿದುಹೋಗುತ್ತದೆ?`,
+    pestPrecautionsBlock:
+      `• ಕೀಟ ಚಕ್ರ ತಡೆ & ಪ್ರವಾಹ ಸುರಕ್ಷತಾ ಕ್ರಮಗಳು:\n` +
+      `  – ಒಂದೇ ಕುಟುಂಬದ ಬೆಳೆಯನ್ನು ಪುನಃ ಹಾಕದೆ ಬೆಳೆ ಬದಲಾವಣೆ ಮಾಡುವುದರಿಂದ ಕೀಟಗಳ ಸಂತತಿ ಕಡಿಮೆಯಾಗುತ್ತದೆ.\n` +
+      `  – ಬಿತ್ತನೆಗೂ ಮುನ್ನ ಬದುಗಳು ಮತ್ತು ಬೆಳೆ ಅವಶೇಷಗಳನ್ನು ಸ್ವಚ್ಛಗೊಳಿಸಿ, ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರದಿಂದ ಸ್ಥಳೀಯ ತಳಿಗಳ ಸಲಹೆ ಪಡೆಯಿರಿ.\n`,
     futureLossChecklistScreen: (hasLoc) =>
       `ಮುಂದೆ ಬೆಳೆ ಹಾನಿಯಾದರೆ ತಕ್ಷಣ ಮಾಡಬೇಕಾದ ಕ್ರಮಗಳು${hasLoc ? ` (${hasLoc})` : ''}:\n\n1. ದಿನಾಂಕ ಸಹಿತ ಫೋಟೋ/ವಿಡಿಯೋ ತೆಗೆಯಿರಿ: ಹೊಲ ಸ್ವಚ್ಛಗೊಳಿಸುವ ಮೊದಲೇ ಹಾನಿಯಾದ ಭಾಗಗಳನ್ನು ದಾಖಲಿಸಿ.\n2. ವಿವರ ಬರೆದಿಡಿ: ಮಳೆ ದಿನಾಂಕ, ಬೆಳೆ ಹಂತ, ಹಾನಿ ವಿಧ (ನೀರು ನಿಲ್ಲುವುದು, ಕೊಚ್ಚಿಹೋಗುವುದು, ಗಾಳಿಗೆ ಬೀಳುವುದು) ಮತ್ತು ಅಂದಾಜು ಎಕರೆ ಪ್ರಮಾಣ ಗುರುತಿಸಿ.\n3. ತಕ್ಷಣ ಸ್ಥಳೀಯ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) / ಕೃಷಿ ಅಧಿಕಾರಿಗೆ ವರದಿ ನೀಡಿ ಹಾಗೂ ಬೆಳೆ ಸಮೀಕ್ಷೆ ದಾಖಲೆ ಸಿದ್ಧವಾಗಿಡಿ.\n4. ವಿಮೆ ಇದ್ದರೆ ಮಾತ್ರ (ಷರತ್ತು): ಸಕ್ರಿಯ ಬೆಳೆ ವಿಮೆ (PMFBY) ಇದ್ದಲ್ಲಿ ನಿಯಮಿತ ಗಡುವಿನೊಳಗೆ ಬ್ಯಾಂಕ್ ಅಥವಾ pmfby.gov.in (ಸಹಾಯವಾಣಿ 14447 — ಪ್ರಸ್ತುತ ಪಾಲಿಸಿ ನಿಯಮ ಪರಿಶೀಲಿಸಿ) ಮೂಲಕ ತಿಳಿಸಿ.\n5. ಸ್ವೀಕೃತಿ ರಸೀದಿ ಉಳಿಸಿಕೊಳ್ಳಿ. ಸೂಚನೆ: ಪರಿಹಾರ ಅಥವಾ ವಿಮೆ ಮೊತ್ತಕ್ಕೆ ಪೂರ್ವಭಾವಿ ಖಾತರಿ ಇರುವುದಿಲ್ಲ.`,
     futureLossChecklistVoice:
@@ -688,6 +807,7 @@ const LOCALE_PACK = {
       acres: 'ಜಮೀನು ವಿಸ್ತೀರ್ಣ',
       season: 'ಬಿತ್ತನೆ ಋತು',
       waterlogging: 'ಮಳೆ ಹಾನಿ ಸ್ಥಿತಿ',
+      pestHistory: 'ಕೀಟ ಮತ್ತು ಬಸಿಗಾಲುವೆ ಸ್ಥಿತಿ',
     },
   },
   ml: {
@@ -738,6 +858,12 @@ const LOCALE_PACK = {
       'ശക്തമായ മഴയിലും കാറ്റിലും വിള ചാഞ്ഞുവീണു',
       'മറ്റു കാരണം / അറിയില്ല',
     ],
+    pestAndDrainageOptions: [
+      'കീടബാധ വിള നശിപ്പിച്ചു, മഴ പെയ്താൽ വെള്ളവും കെട്ടിനിൽക്കും',
+      'കീടബാധ മാത്രമായിരുന്നു, പാടത്തുനിന്ന് വെള്ളം വേഗം ഒഴുകിപ്പോകും',
+      'കീടബാധയ്‌ക്കൊപ്പം വെള്ളപ്പൊക്ക സാധ്യതയുമുണ്ട്',
+      'മറ്റു കാരണം / അറിയില്ല',
+    ],
     completionOptions: [
       'ഭാവിയിൽ വിളനാശം ഉണ്ടായാൽ എന്ത് ചെയ്യണം?',
       'ഔദ്യോഗിക കൃഷി വെബ്‌സൈറ്റുകൾ',
@@ -749,10 +875,25 @@ const LOCALE_PACK = {
       'നമസ്കാരം കർഷകനേ! നഷ്ടപരിഹാര ചർച്ചയല്ലാതെ അടുത്ത വിളയും മുൻകരുതലും ആസൂത്രണം ചെയ്യാമെന്ന് മനസ്സിലായി.\n\nഏപ്രിൽ 2022 ലെ ജില്ലാ വിഭജനത്തിന് ശേഷം ശ്രീ സത്യസായി ജില്ല രൂപീകരിച്ചതിനാൽ, നിങ്ങളുടെ സ്ഥലം ഇപ്പോഴത്തെ അനന്തപുരം ജില്ലയിലാണോ, ശ്രീ സത്യസായി ഭാഗത്താണോ (ഉദാ. ധർമ്മവരം), അതോ കൃത്യമായ താലൂക്ക് ഏതാണെന്ന് പറയാമോ?',
     askClarifyAnantapurVoice:
       'നമസ്കാരം! അടുത്ത സുരക്ഷിത വിള ആസൂത്രണം ചെയ്യാൻ, നിങ്ങളുടെ കൃഷിയിടം ഇപ്പോഴത്തെ അനന്തപുരം ജില്ലയിലാണോ അതോ ധർമ്മവരം പോലെയുള്ള പ്രദേശത്താണോ എന്ന് പറയാമോ?',
-    step1FirstScreen: ({ locText, previousWasPaddy }) =>
-      `നമസ്കാരം കർഷകനേ! കനത്ത മഴയിൽ നിങ്ങളുടെ ${previousWasPaddy ? 'നെൽകൃഷി' : 'മുൻ വിള'} നശിച്ചതിൽ വിഷമമുണ്ട്. നഷ്ടപരിഹാര ചോദ്യങ്ങൾ ആവർത്തിക്കാതെ അടുത്ത കൃഷിയിൽ നഷ്ടസാധ്യത കുറയ്ക്കാനുള്ള വഴികൾ നോക്കാം.${
+    lossCauseIntro: {
+      rain: (cropWord) => `നമസ്കാരം കർഷകനേ! കനത്ത മഴയിൽ നിങ്ങളുടെ ${cropWord} നശിച്ചതിൽ വിഷമമുണ്ട്.`,
+      pest: (cropWord) => `നമസ്കാരം കർഷകനേ! കീടബാധയോ രോഗമോ മൂലം നിങ്ങളുടെ ${cropWord} നശിച്ചതിൽ വിഷമമുണ്ട്.`,
+      drought: (cropWord) => `നമസ്കാരം കർഷകനേ! വരൾച്ചയോ ഈർപ്പക്കുറവോ മൂലം നിങ്ങളുടെ ${cropWord} നശിച്ചതിൽ വിഷമമുണ്ട്.`,
+      unknown: (cropWord) => `നമസ്കാരം കർഷകനേ! നിങ്ങളുടെ ${cropWord} നശിച്ചതിൽ വിഷമമുണ്ട്.`,
+    },
+    finalIntro: {
+      rain: 'കനത്ത മഴയിൽ വിള നശിച്ചത് വളരെ വിഷമകരമാണ്. നഷ്ടപരിഹാര ചോദ്യങ്ങൾ ആവർത്തിക്കാതെ, നിങ്ങളുടെ കൃഷിയിടത്തിലെ വിവരങ്ങൾ അനുസരിച്ച് അടുത്ത വിള ആസൂത്രണം താഴെ നൽകുന്നു:',
+      pest: 'കീടബാധ മൂലം വിള നശിച്ചത് വളരെ വിഷമകരമാണ്. നഷ്ടപരിഹാര ചോദ്യങ്ങൾ ആവർത്തിക്കാതെ, കീടചക്രം മുറിക്കുന്നതിനും നിങ്ങളുടെ പാടത്തിന് അനുയോജ്യവുമായ അടുത്ത വിള ആസൂത്രണം താഴെ നൽകുന്നു:',
+      drought: 'വരൾച്ച മൂലം വിള നശിച്ചത് വിഷമകരമാണ്. നിങ്ങളുടെ കൃഷിയിടത്തിലെ വിവരങ്ങൾ അനുസരിച്ച് അടുത്ത വിള ആസൂത്രണം താഴെ നൽകുന്നു:',
+      unknown: 'നഷ്ടപരിഹാര ചോദ്യങ്ങൾ ആവർത്തിക്കാതെ, നിങ്ങളുടെ കൃഷിയിടത്തിലെ വിവരങ്ങൾ അനുസരിച്ച് അടുത്ത വിള ആസൂത്രണം താഴെ നൽകുന്നു:',
+    },
+    step1FirstScreen: ({ locText, previousWasPaddy, priorLossCause = 'unknown' }) => {
+      const cropWord = previousWasPaddy ? 'നെൽകൃഷി' : 'മുൻ വിള';
+      const introFn = LOCALE_PACK.ml.lossCauseIntro[priorLossCause] || LOCALE_PACK.ml.lossCauseIntro.unknown;
+      return `${introFn(cropWord)} നഷ്ടപരിഹാര ചോദ്യങ്ങൾ ആവർത്തിക്കാതെ അടുത്ത കൃഷിയിൽ നഷ്ടസാധ്യത കുറയ്ക്കാനുള്ള വഴികൾ നോക്കാം.${
         locText ? `\n\nരേഖപ്പെടുത്തിയ സ്ഥലം: ${locText}. ` : '\n\n'
-      }ഒരു താലൂക്കിൽ തന്നെ കൃഷിയിടങ്ങൾ തോറും മണ്ണ്, നീർവാർച്ച, ജലലഭ്യത എന്നിവ മാറുന്നതിനാൽ സ്ഥലത്തിന്റെ പേര് മാത്രം നോക്കി വിള നിർദ്ദേശിക്കാൻ കഴിയില്ല.\n\nആദ്യം ഒരു കാര്യം പറയൂ: കൃഷിയിടത്തിലെ ജലസേചന സൗകര്യം എങ്ങനെയാണ്?`,
+      }ഒരു താലൂക്കിൽ തന്നെ കൃഷിയിടങ്ങൾ തോറും മണ്ണ്, നീർവാർച്ച, ജലലഭ്യത എന്നിവ മാറുന്നതിനാൽ സ്ഥലത്തിന്റെ പേര് മാത്രം നോക്കി വിള നിർദ്ദേശിക്കാൻ കഴിയില്ല.\n\nആദ്യം ഒരു കാര്യം പറയൂ: കൃഷിയിടത്തിലെ ജലസേചന സൗകര്യം എങ്ങനെയാണ്?`;
+    },
     step1FirstVoice: ({ locText }) =>
       `വിളനാശത്തിൽ വിഷമമുണ്ട്. നഷ്ടപരിഹാരമല്ലാതെ നിങ്ങളുടെ കൃഷിയിടത്തിലെ സാഹചര്യം അറിഞ്ഞ് അടുത്ത വിള ആസൂത്രണം ചെയ്യാം${
         locText ? ` (${locText})` : ''
@@ -767,6 +908,14 @@ const LOCALE_PACK = {
       `ശരി (${acresLabel}). അടുത്ത വിള ഏത് സീസണിൽ അല്ലെങ്കിൽ ഏത് മാസത്തിലാണ് നടാൻ ഉദ്ദേശിക്കുന്നത്?`,
     askWaterloggingPrompt: (seasonLabel) =>
       `${seasonLabel === 'unknown' ? 'വിതയ്ക്കൽ സീസൺ ഇതുവരെ തീരുമാനിച്ചിട്ടില്ലെന്ന് രേഖപ്പെടുത്തി.' : `ശരി (${seasonLabel}).`} കഴിഞ്ഞ മഴയിൽ പ്രധാനമായും എന്ത് പ്രശ്നമാണ് ഉണ്ടായത്?`,
+    askPestAndDrainagePrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'വിതയ്ക്കൽ സീസൺ ഇതുവരെ തീരുമാനിച്ചിട്ടില്ല.' : `ശരി (${seasonLabel}).`} കീടബാധ മൂലമാണ് വിള നശിച്ചതെന്ന് പറഞ്ഞല്ലോ — മഴ പെയ്യുമ്പോൾ പാടത്ത് വെള്ളം കെട്ടിനിൽക്കാറുണ്ടോ അതോ വേഗം ഒഴുകിപ്പോകാറുണ്ടോ?`,
+    askFieldDrainageNeutralPrompt: (seasonLabel) =>
+      `${seasonLabel === 'unknown' ? 'വിതയ്ക്കൽ സീസൺ ഇതുവരെ തീരുമാനിച്ചിട്ടില്ല.' : `ശരി (${seasonLabel}).`} കനത്ത മഴ പെയ്യുമ്പോൾ നിങ്ങളുടെ പാടത്തെ നീർവാർച്ച എങ്ങനെയാണ്?`,
+    pestPrecautionsBlock:
+      `• കീടനിയന്ത്രണവും വെള്ളപ്പൊക്ക മുൻകരുതലും:\n` +
+      `  – ഒരേ വിള കുടുംബം തുടർച്ചയായി നടാതെ വിളമാറ്റം നടത്തുന്നത് കീടങ്ങളുടെ ആവർത്തനം തടയും.\n` +
+      `  – വിതയ്ക്കുന്നതിന് മുമ്പ് വരമ്പുകളും അവശിഷ്ടങ്ങളും വൃത്തിയാക്കി, കൃഷിഭവനിൽ നിന്ന് അനുയോജ്യമായ പ്രതിരോധ ഇനങ്ങൾ ചോദിച്ചറിയുക.\n`,
     futureLossChecklistScreen: (hasLoc) =>
       `ഭാവിയിൽ വിളനാശം സംഭവിച്ചാൽ ഉടൻ ചെയ്യേണ്ടവ${hasLoc ? ` (${hasLoc})` : ''}:\n\n1. തീയതി സഹിതം ഫോട്ടോയും വീഡിയോയും എടുക്കുക: പാടം വൃത്തിയാക്കുന്നതിന് മുമ്പ് നാശം സംഭവിച്ച ഭാഗങ്ങൾ ചിത്രീകരിക്കുക.\n2. വിവരങ്ങൾ കുറിച്ചുവയ്ക്കുക: മഴ പെയ്ത തീയതി, വിളയുടെ ഘട്ടം, നാശത്തിന്റെ സ്വഭാവം (വെള്ളക്കെട്ട്, ഒലിച്ചുപോകൽ, കാറ്റിൽ വീഴൽ), ഏകദേശ ഏക്കർ എന്നിവ എഴുതുക.\n3. കൃഷിഭവനിലും കൃഷി ഓഫീസറെയും ഉടൻ അറിയിച്ച് കൃഷി രജിസ്ട്രേഷൻ വിവരങ്ങൾ പരിശോധിക്കുക.\n4. ഇൻഷുറൻസ് ഉണ്ടെങ്കിൽ മാത്രം (നിബന്ധന): സജീവമായ PMFBY പോളിസി ഉണ്ടെങ്കിൽ സമയപരിധിക്കുള്ളിൽ ബാങ്കിലോ pmfby.gov.in (ഹെൽപ്പ്‌ലൈൻ 14447 — നിലവിലെ പോളിസി നിബന്ധനകൾ പരിശോധിക്കുക) വഴിയോ അറിയിക്കുക.\n5. രസീതുകൾ സൂക്ഷിക്കുക. ശ്രദ്ധിക്കുക: നഷ്ടപരിഹാരമോ ഇൻഷുറൻസ് തുകയോ മുൻകൂട്ടി ഉറപ്പ് നൽകാൻ കഴിയില്ല.`,
     futureLossChecklistVoice:
@@ -787,6 +936,7 @@ const LOCALE_PACK = {
       acres: 'വിസ്തീർണ്ണം',
       season: 'വിതയ്ക്കൽ സീസൺ',
       waterlogging: 'മഴക്കെടുതി സ്വഭാവം',
+      pestHistory: 'കീടബാധയും നീർവാർച്ചയും',
     },
   },
 };
@@ -844,17 +994,20 @@ function parseSoil(text, pack) {
 }
 
 function parseAcres(text, languageId = 'en') {
-  const unitMap = {
-    en: 'acres',
-    te: 'ఎకరాలు',
-    ta: 'ஏக்கர்',
-    kn: 'ಎಕರೆ',
-    ml: 'ഏക്കർ',
-  };
-  const m = text.match(/(\d+(?:\.\d+)?)\s*(?:acres?|acre|ఎకరాలు|ఎకరాల|ఎకరా|ఎకరం|ஏக்கர்|ಎಕರೆ|ഏക്കർ)/i);
-  if (m) return `${m[1]} ${unitMap[languageId] || 'acres'}`;
-  if (/(up to 1|1–3|1-3|3–5|3-5|more than 5|1 ఎకరా|1–3 ఎకరాలు|3–5 ఎకరాలు|5 ఎకరాలకు|1 ஏக்கர்|1–3 ஏக்கர்|3–5 ஏக்கர்|5 ஏக்கருக்கு|1 ಎಕರೆ|1–3 ಎಕರೆ|3–5 ಎಕರೆ|5 ಎಕರೆಗಿಂತ|1 ഏക്കർ|1–3 ഏക്കർ|3–5 ഏക്കർ|5 ഏക്കറിൽ)/i.test(text)) {
+  if (/(up to 1|1–3|1-3|3–5|3-5|more than 5|1 ఎకరా లోపు|1 ఎకరా|1–3 ఎకరాలు|3–5 ఎకరాలు|5 ఎకరాలకు|1 ஏக்கர்|1–3 ஏக்கர்|3–5 ஏக்கர்|5 ஏக்கருக்கு|1 ಎಕರೆ|1–3 ಎಕರೆ|3–5 ಎಕರೆ|5 ಎಕರೆಗಿಂತ|1 ഏക്കർ|1–3 ഏക്കർ|3–5 ഏക്കർ|5 ഏക്കറിൽ)/i.test(text)) {
     return text.trim();
+  }
+  const m = text.match(/(\d+(?:\.\d+)?)\s*(?:acres?|acre|ఎకరాలు|ఎకరాల|ఎకరా|ఎకరం|ஏக்கர்|ಎಕರೆ|ഏക്കർ)/i);
+  if (m) {
+    const isSingularOne = Number(m[1]) === 1;
+    const unitMap = {
+      en: isSingularOne ? 'acre' : 'acres',
+      te: isSingularOne ? 'ఎకరం' : 'ఎకరాలు',
+      ta: 'ஏக்கர்',
+      kn: 'ಎಕರೆ',
+      ml: 'ഏക്കർ',
+    };
+    return `${m[1]} ${unitMap[languageId] || (isSingularOne ? 'acre' : 'acres')}`;
   }
   return null;
 }
@@ -876,24 +1029,71 @@ function parseSeason(text, pack) {
 }
 
 function parseWaterlogging(text, pack) {
-  if (/(remained standing|standing water|waterlogged|stagnan|several days|చాలా రోజులు నీరు నిలిచి|నీరు నిలిచిపోయింది|பல நாட்கள் தண்ணீர் தேங்கிய|தண்ணீர் தேங்கியது|ಹಲವು ದಿನ ನೀರು ನಿಂತ|ನೀರು ನಿಂತಿತ್ತು|ദിവസങ്ങളോളം വെള്ളം കെട്ടി|വെള്ളം കെട്ടിനിന്നു)/i.test(text)) {
-    return { code: 'standing', label: pack.waterloggingOptions[0] };
+  if (/(remained standing|standing water|waterlogged|stagnan|water stagnates|several days|చాలా రోజులు నీరు నిలిచి|నీరు నిలుస్తుంది|నీరు నిలిచిపోయింది|பல நாட்கள் தண்ணீர் தேங்கிய|தண்ணீரும் தேங்கும்|தண்ணீர் தேங்கியது|ಹಲವು ದಿನ ನೀರು ನಿಂತ|ನೀರು ನಿಲ್ಲುತ್ತದೆ|ನೀರು ನಿಂತಿತ್ತು|ദിവസങ്ങളോളം വെള്ളം കെട്ടി|വെള്ളവും കെട്ടിനിൽക്കും|വെള്ളം കെട്ടിനിന്നു)/i.test(text)) {
+    return {
+      code: 'standing',
+      label: pack.pestAndDrainageOptions?.includes(text.trim())
+        ? text.trim()
+        : pack.waterloggingOptions[0],
+    };
   }
-  if (/(flowed through|flood runoff|washout|నీరు ప్రవహించి|కొట్టుకుపోయింది|வெள்ள நீர் பாய்ந்த|ನೀರು ಹರಿದು ಕೊಚ್ಚಿ|വെള്ളം ഒലിച്ചുപോയി)/i.test(text)) {
-    return { code: 'runoff', label: pack.waterloggingOptions[1] };
+  if (/(flowed through|flood runoff|flood\/runoff|washout|నీరు ప్రవహించి|వరద \/ నీటి ప్రవాహ|కొట్టుకుపోయింది|வெள்ள நீர் பாய்ந்த|வெள்ள நீர் பாயும்|ನೀರು ಹರಿದು ಕೊಚ್ಚಿ|ಪ್ರವಾಹ\/ನೀರು ಹರಿಯುವ|വെള്ളം ഒലിച്ചുപോയി|വെള്ളപ്പൊക്ക സാധ്യത)/i.test(text)) {
+    return {
+      code: 'runoff',
+      label: pack.pestAndDrainageOptions?.includes(text.trim())
+        ? text.trim()
+        : pack.waterloggingOptions[1],
+    };
   }
   if (/(lodged due to|పంట పడిపోయింది|பயிர் சாய்ந்தது|ಬೆಳೆ ಬಿದ್ದಿತು|വിള ചാഞ്ഞുവീണു)/i.test(text)) {
     return { code: 'lodging', label: pack.waterloggingOptions[2] };
   }
+  if (/(drains quickly|నీరు త్వరగా పోతుంది|விரைவாக வடியும்|ಬೇಗನೆ ಬಸಿದುಹೋಗುತ್ತದೆ|വേഗം ഒഴുകിപ്പോകും)/i.test(text)) {
+    return { code: 'drained', label: text.trim() };
+  }
   return null;
+}
+
+const CONDITIONAL_FUTURE_RAIN_CUES =
+  /(?:వరదలు|వర్షాలు|floods?|heavy\s+rain)\s*(?:వచ్చినా|పడతాయేమో|రాకుండా|withstand|resist|come\s+in\s+future|வந்தாலும்|ಬಂದರೂ|വന്നാലും)/gi;
+const PAST_PEST_CUES =
+  /(పురుగులు|పురుగు|దోమ|తెగులు|తెగుళ్ల|pest|pests|insects|worms|bugs|பூச்சி|புழு|நோய்|ಕೀಟ|ಹುಳ|ರೋಗ|കീട|പുഴു|രോഗ)/i;
+const PAST_RAIN_LOSS_CUES =
+  /(భారీ\s*వర్ష|వర్షాల\s*వల్ల|వర్షం\s*వల్ల|తుఫాను|మునిగిపో|heavy\s*rain|rain\s*damaged|flooded|submerged|கனமழை|வெள்ளம்|ಭಾರಿ\s*ಮಳೆ|ನೆರೆ|കനത്ത\s*മഴ|വെള്ളപ്പൊക്കം)/i;
+const PAST_DROUGHT_CUES =
+  /(కరువు|వర్షం\s*లేక|drought|no\s*rain|வறட்சி|ಬರಗಾಲ|വരൾച്ച)/i;
+
+function detectPriorLossCause(turns = []) {
+  for (const turn of turns) {
+    const summaryCause = turn?.collectedSummary?.priorLossCause;
+    if (summaryCause && ['rain', 'pest', 'drought'].includes(summaryCause)) {
+      return summaryCause;
+    }
+    const q = (turn?.question || '').trim();
+    if (!q) continue;
+    const withoutConditionalFutureRain = q.replace(CONDITIONAL_FUTURE_RAIN_CUES, ' ');
+    const hasPastRain = PAST_RAIN_LOSS_CUES.test(withoutConditionalFutureRain);
+    const hasPastPest = PAST_PEST_CUES.test(withoutConditionalFutureRain);
+    const hasPastDrought = PAST_DROUGHT_CUES.test(withoutConditionalFutureRain);
+
+    if (hasPastPest && !hasPastRain) return 'pest';
+    if (hasPastRain) return 'rain';
+    if (hasPastDrought) return 'drought';
+    if (hasPastPest) return 'pest';
+  }
+  return 'unknown';
 }
 
 export function extractDiversificationState(turns = [], languageId = 'en', explicitLocation = null) {
   const pack = LOCALE_PACK[languageId] || LOCALE_PACK.en;
   const location = resolveAdministrativeLocation(turns, languageId, explicitLocation);
+  const priorLossCause = detectPriorLossCause(turns);
+  const hasFuturePestConcern = turns.some((t) => PAST_PEST_CUES.test(t?.question || ''));
 
   const state = {
     location,
+    priorLossCause,
+    hasFuturePestConcern,
     previousCrop: null,
     irrigation: null,
     soil: null,
@@ -952,7 +1152,9 @@ export function extractDiversificationState(turns = [], languageId = 'en', expli
     const askedSeason =
       prevOpts[0] === pack.seasonOptions[0] || /(ఏ సీజన్|sowing season|ಯಾವ ಋತು|ഏത് സീസണിൽ|எந்த பருவம்)/i.test(prevAnswer);
     const askedWaterlogging =
-      prevOpts[0] === pack.waterloggingOptions[0] || /(నష్టం ప్రధానంగా|what happened most|ಮುಖ್ಯವಾಗಿ ಯಾವ|പ്രധാനമായും എന്ത്|முக்கியமாக என்ன)/i.test(prevAnswer);
+      prevOpts[0] === pack.waterloggingOptions[0] ||
+      prevOpts[0] === pack.pestAndDrainageOptions?.[0] ||
+      /(నష్టం ప్రధానంగా|పురుగుల నష్టం జరిగిందని|నీరు ఎలా పోతుంది|what happened most|pest damage you mentioned|handle heavy rain|ಮುಖ್ಯವಾಗಿ ಯಾವ|ಕೀಟ ಬಾಧೆಯಿಂದ|ಪ್ರವಾಹ|പ്രധാനമായും എന്ത്|കീടബാധ മൂലമാണ്|മുഖ്യമായി என்ன|பூச்சித் தாக்குதல்)/i.test(prevAnswer);
 
     const irrHit = parseIrrigation(q, pack, languageId);
     if (irrHit) {
@@ -1105,6 +1307,10 @@ function buildFinalCopyByLanguage({
   const missingSeason = state.season?.code === 'unknown';
   const isStandingWater = state.waterloggingHistory?.code === 'standing';
   const isRainfedOrLimited = state.irrigation?.code === 'rainfed' || state.irrigation?.code === 'limited';
+  const causeKey = state.priorLossCause || 'unknown';
+  const wlLabelKey = causeKey === 'pest' ? fl.pestHistory : fl.waterlogging;
+  const finalIntroText = pack.finalIntro?.[causeKey] || pack.finalIntro?.unknown || '';
+  const showPestPrecautions = causeKey === 'pest' || Boolean(state.hasFuturePestConcern);
 
   if (languageId === 'en') {
     const missingItems = [];
@@ -1117,11 +1323,11 @@ function buildFinalCopyByLanguage({
       .join('\n');
 
     const screen =
-      `I understand how painful severe rain loss is, and here is your step-by-step planning summary rather than repeating compensation questions.\n\n` +
+      `${finalIntroText}\n\n` +
       `Farmer & Field Context:\n` +
       `• ${fl.location}: ${locDisplay || 'General South India (no specific mandal confirmed)'}\n` +
       `• ${fl.irrigation}: ${irrLabel} | ${fl.soil}: ${soilLabel} | ${fl.acres}: ${acresLabel}\n` +
-      `• ${fl.season}: ${seasonLabel} | ${fl.waterlogging}: ${wlLabel}\n\n` +
+      `• ${fl.season}: ${seasonLabel} | ${wlLabelKey}: ${wlLabel}\n\n` +
       `1. Important Uncertainty & Scope Warnings:\n` +
       `${
         missingSoilOrIrr
@@ -1156,6 +1362,7 @@ function buildFinalCopyByLanguage({
           : 'Avoid planting 100% of your acreage into one crop; discuss splitting your land across two compatible crops (such as a pulse plus a millet where drainage fits) with your Agriculture Officer.'
       }\n\n` +
       `5. Heavy-Rainfall & Extreme Weather Precautions:\n` +
+      `${showPestPrecautions ? pack.pestPrecautionsBlock : ''}` +
       `• Inspect field slope and keep boundary/surface drainage channels clear before sowing (do not alter major bunds blindly without checking natural runoff slope).\n` +
       `• Monitor official IMD / ANGRAU advisories directly before sowing and inspect crops immediately after storms.\n\n` +
       `${pack.futureLossChecklistScreen(locDisplay)}` +
@@ -1177,11 +1384,11 @@ function buildFinalCopyByLanguage({
       .join('\n');
 
     const screen =
-      `భారీ వర్షం వల్ల పంట నష్టపోవడం చాలా బాధాకరం. పరిహారం ప్రశ్నలు మళ్లీ అడగకుండా, మీ పొలం వివరాల ఆధారంగా వచ్చే పంట ప్రణాళిక ఇక్కడ ఇస్తున్నాము:\n\n` +
+      `${finalIntroText}\n\n` +
       `మీ పొలం వివరాలు:\n` +
       `• ${fl.location}: ${locDisplay || 'మీ ప్రాంతం (ప్రత్యేక మండలం నిర్ధారించబడలేదు)'}\n` +
       `• ${fl.irrigation}: ${irrLabel} | ${fl.soil}: ${soilLabel} | ${fl.acres}: ${acresLabel}\n` +
-      `• ${fl.season}: ${seasonLabel} | ${fl.waterlogging}: ${wlLabel}\n\n` +
+      `• ${fl.season}: ${seasonLabel} | ${wlLabelKey}: ${wlLabel}\n\n` +
       `1. అనిశ్చితి మరియు భద్రతా హెచ్చరికలు:\n` +
       `${
         missingSoilOrIrr
@@ -1216,6 +1423,7 @@ function buildFinalCopyByLanguage({
           : 'మొత్తం పొలంలో ఒకే పంట వేయకుండా, మీ నేల మరియు నీటి వసతి బట్టి రెండు అనుకూలమైన పంటలుగా విభజించడంపై వ్యవసాయ అధికారితో చర్చించండి.'
       }\n\n` +
       `5. భవిష్యత్తు భారీ వర్షాల జాగ్రత్తలు:\n` +
+      `${showPestPrecautions ? pack.pestPrecautionsBlock : ''}` +
       `• విత్తే ముందే పొలం వాలును బట్టి డ్రైనేజీ గట్లు మరియు కాలువలు శుభ్రంగా ఉంచండి (వాలు చూడకుండా పెద్ద భూమి మార్పులు చేయవద్దు).\n` +
       `• ప్రభుత్వ IMD / ANGRAU వాతావరణ హెచ్చరికలను నేరుగా గమనిస్తూ, భారీ వర్షాల తర్వాత పొలాన్ని వెంటనే పరిశీలించండి.\n\n` +
       `${pack.futureLossChecklistScreen(locDisplay)}` +
@@ -1237,11 +1445,11 @@ function buildFinalCopyByLanguage({
       .join('\n');
 
     const screen =
-      `கனமழையால் பயிர் இழந்தது மிகவும் வருத்தமானது. இழப்பீடு குறித்து மீண்டும் கேட்காமல், உங்கள் நிலத்தின் விவரங்களுக்கு ஏற்ப அடுத்த பருவப் பாதுகாப்புத் திட்டம் கீழே கொடுக்கப்பட்டுள்ளது:\n\n` +
+      `${finalIntroText}\n\n` +
       `உங்கள் வயல் விவரங்கள்:\n` +
       `• ${fl.location}: ${locDisplay || 'உங்கள் பகுதி (குறிப்பிட்ட வட்டம் உறுதி செய்யப்படவில்லை)'}\n` +
       `• ${fl.irrigation}: ${irrLabel} | ${fl.soil}: ${soilLabel} | ${fl.acres}: ${acresLabel}\n` +
-      `• ${fl.season}: ${seasonLabel} | ${fl.waterlogging}: ${wlLabel}\n\n` +
+      `• ${fl.season}: ${seasonLabel} | ${wlLabelKey}: ${wlLabel}\n\n` +
       `1. நிச்சயமற்ற நிலை & பாதுகாப்பு எச்சரிக்கைகள்:\n` +
       `${
         missingSoilOrIrr
@@ -1276,6 +1484,7 @@ function buildFinalCopyByLanguage({
           : 'முழு வயலிலும் ஒரே பயிரை இடாமல், மண் மற்றும் நீர் நிலைக்கு ஏற்ப இரண்டு இணக்கமான பயிர்களாகப் பிரித்து இடுவது குறித்து வேளாண் அலுவலருடன் ஆலோசிக்கவும்.'
       }\n\n` +
       `5. கனமழை முன்னெச்சரிக்கை நடவடிக்கைகள்:\n` +
+      `${showPestPrecautions ? pack.pestPrecautionsBlock : ''}` +
       `• விதைப்பதற்கு முன்பே வயல் சரிவுக்கு ஏற்ப வடிகால் கால்வாய்களையும் வரப்புகளையும் சுத்தமாக வைத்திருக்கவும்.\n` +
       `• அரசு வானிலை எச்சரிக்கைகளைப் பின்பற்றி கனமழைக்குப் பிறகு வயலை உடனே ஆய்வு செய்யவும்.\n\n` +
       `${pack.futureLossChecklistScreen(locDisplay)}` +
@@ -1297,11 +1506,11 @@ function buildFinalCopyByLanguage({
       .join('\n');
 
     const screen =
-      `ಭಾರಿ ಮಳೆಯಿಂದ ಬೆಳೆ ಹಾನಿಯಾದದ್ದು ತುಂಬಾ ನೋವಿನ ಸಂಗತಿ. ಪರಿಹಾರದ ಪ್ರಶ್ನೆಗಳನ್ನು ಮತ್ತೆ ಕೇಳದೆ, ನಿಮ್ಮ ಹೊಲದ ಮಾಹಿತಿ ಆಧರಿಸಿ ಮುಂದಿನ ಬೆಳೆ ಮತ್ತು ಸುರಕ್ಷತಾ ಯೋಜನೆಯನ್ನು ಇಲ್ಲಿ ನೀಡಿದ್ದೇವೆ:\n\n` +
+      `${finalIntroText}\n\n` +
       `ನಿಮ್ಮ ಹೊಲದ ವಿವರಗಳು:\n` +
       `• ${fl.location}: ${locDisplay || 'ನಿಮ್ಮ ಪ್ರದೇಶ (ನಿರ್ದಿಷ್ಟ ತಾಲ್ಲೂಕು ದೃಢೀಕರಿಸಲಾಗಿಲ್ಲ)'}\n` +
       `• ${fl.irrigation}: ${irrLabel} | ${fl.soil}: ${soilLabel} | ${fl.acres}: ${acresLabel}\n` +
-      `• ${fl.season}: ${seasonLabel} | ${fl.waterlogging}: ${wlLabel}\n\n` +
+      `• ${fl.season}: ${seasonLabel} | ${wlLabelKey}: ${wlLabel}\n\n` +
       `1. ಅನಿಶ್ಚಿತತೆ ಮತ್ತು ಸುರಕ್ಷತಾ ಎಚ್ಚರಿಕೆಗಳು:\n` +
       `${
         missingSoilOrIrr
@@ -1336,6 +1545,7 @@ function buildFinalCopyByLanguage({
           : 'ಪೂರ್ಣ ಹೊಲದಲ್ಲಿ ಒಂದೇ ಬೆಳೆ ಹಾಕದೆ, ಮಣ್ಣು ಮತ್ತು ನೀರಾವರಿ ಸ್ಥಿತಿಗೆ ತಕ್ಕಂತೆ ಎರಡು ಹೊಂದಿಕೊಳ್ಳುವ ಬೆಳೆಗಳಾಗಿ ವಿಭಜಿಸುವ ಬಗ್ಗೆ ಕೃಷಿ ಅಧಿಕಾರಿಯೊಂದಿಗೆ ಚರ್ಚಿಸಿ.'
       }\n\n` +
       `5. ಭಾರಿ ಮಳೆ ಮತ್ತು ಹವಾಮಾನ ಮುನ್ನೆಚ್ಚರಿಕೆಗಳು:\n` +
+      `${showPestPrecautions ? pack.pestPrecautionsBlock : ''}` +
       `• ಬಿತ್ತನೆಗೂ ಮುನ್ನ ಹೊಲದ ಇಳಿಜಾರು ಗಮನಿಸಿ ಬಸಿಗಾಲುವೆ ಮತ್ತು ಬದುಗಳನ್ನು ಸ್ವಚ್ಛವಾಗಿಡಿ.\n` +
       `• ಅಧಿಕೃತ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಗಮನಿಸಿ ಮಳೆ ನಿಂತ ತಕ್ಷಣ ಹೊಲವನ್ನು ಪರಿಶೀಲಿಸಿ.\n\n` +
       `${pack.futureLossChecklistScreen(locDisplay)}` +
@@ -1357,11 +1567,11 @@ function buildFinalCopyByLanguage({
     .join('\n');
 
   const screen =
-    `കനത്ത മഴയിൽ വിള നശിച്ചത് വളരെ വിഷമകരമാണ്. നഷ്ടപരിഹാര ചോദ്യങ്ങൾ ആവർത്തിക്കാതെ, നിങ്ങളുടെ കൃഷിയിടത്തിലെ വിവരങ്ങൾ അനുസരിച്ച് അടുത്ത വിള ആസൂത്രണം താഴെ നൽകുന്നു:\n\n` +
+    `${finalIntroText}\n\n` +
     `കൃഷിയിട വിവരങ്ങൾ:\n` +
     `• ${fl.location}: ${locDisplay || 'നിങ്ങളുടെ പ്രദേശം (പ്രത്യേക താലൂക്ക് ഉറപ്പാക്കിയിട്ടില്ല)'}\n` +
     `• ${fl.irrigation}: ${irrLabel} | ${fl.soil}: ${soilLabel} | ${fl.acres}: ${acresLabel}\n` +
-    `• ${fl.season}: ${seasonLabel} | ${fl.waterlogging}: ${wlLabel}\n\n` +
+    `• ${fl.season}: ${seasonLabel} | ${wlLabelKey}: ${wlLabel}\n\n` +
     `1. അനിശ്ചിതത്വവും സുരക്ഷാ മുന്നറിയിപ്പുകളും:\n` +
     `${
       missingSoilOrIrr
@@ -1396,6 +1606,7 @@ function buildFinalCopyByLanguage({
         : 'കൃഷിയിടത്തിൽ മുഴുവൻ ഒരേ വിള നടുന്നതിന് പകരം മണ്ണിനും വെള്ളത്തിനും ഇണങ്ങുന്ന രണ്ട് വിളകളായി തിരിച്ച് നടുന്നതിനെക്കുറിച്ച് കൃഷി ഓഫീസറുമായി ആലോചിക്കുക.'
     }\n\n` +
     `5. കനത്ത മഴ മുൻകരുതലുകൾ:\n` +
+    `${showPestPrecautions ? pack.pestPrecautionsBlock : ''}` +
     `• വിതയ്ക്കുന്നതിന് മുമ്പ് തന്നെ കൃഷിയിടത്തിലെ നീർവാർച്ചാ ചാലുകളും വരമ്പുകളും വൃത്തിയാക്കി വയ്ക്കുക.\n` +
     `• ഔദ്യോഗിക കാലാവസ്ഥാ മുന്നറിയിപ്പുകൾ ശ്രദ്ധിക്കുകയും മഴയ്ക്ക് ശേഷം പാടം ഉടൻ പരിശോധിക്കുകയും ചെയ്യുക.\n\n` +
     `${pack.futureLossChecklistScreen(locDisplay)}` +
@@ -1459,6 +1670,7 @@ function buildFinalRecommendations(state, languageId, regionId, hasInsuranceSeco
       location: state.location?.displayLabel || '',
       district: state.location?.district || '',
       mandal: state.location?.mandal || '',
+      priorLossCause: state.priorLossCause || 'unknown',
       irrigation: state.irrigation?.code === 'unknown' ? 'unknown' : state.irrigation?.label || '',
       soil: state.soil?.code === 'unknown' ? 'unknown' : state.soil?.label || '',
       acres: state.acres || '',
@@ -1495,6 +1707,7 @@ export function buildDiversificationAndRiskTurn({
     location: state.location?.displayLabel || '',
     district: state.location?.district || '',
     mandal: state.location?.mandal || '',
+    priorLossCause: state.priorLossCause || 'unknown',
     irrigation: state.irrigation?.code === 'unknown' ? 'unknown' : state.irrigation?.label || '',
     soil: state.soil?.code === 'unknown' ? 'unknown' : state.soil?.label || '',
     acres: state.acres || '',
@@ -1613,6 +1826,7 @@ export function buildDiversificationAndRiskTurn({
           previousWasPaddy: Boolean(state.previousCrop),
           isAnantapurBelt: state.location?.isScarceRainfallBelt,
           isSriSathyaSai: state.location?.district === 'Sri Sathya Sai',
+          priorLossCause: state.priorLossCause || 'unknown',
         })
       : step1Voice;
 
@@ -1677,15 +1891,27 @@ export function buildDiversificationAndRiskTurn({
     };
   }
 
-  // Step 5: Heavy-rain / waterlogging cause
+  // Step 5: Cause-aware field risk / drainage history (never assumes heavy rain if farmer reported pests/insects)
   if (!state.waterloggingHistory) {
-    const msg = pack.askWaterloggingPrompt(state.season.code === 'unknown' ? 'unknown' : state.season.label);
+    const seasonArg = state.season.code === 'unknown' ? 'unknown' : state.season.label;
+    let msg;
+    let step5Options = pack.waterloggingOptions;
+    if (state.priorLossCause === 'pest' && pack.askPestAndDrainagePrompt && pack.pestAndDrainageOptions) {
+      msg = pack.askPestAndDrainagePrompt(seasonArg);
+      step5Options = pack.pestAndDrainageOptions;
+    } else if (state.priorLossCause === 'rain') {
+      msg = pack.askWaterloggingPrompt(seasonArg);
+    } else if (pack.askFieldDrainageNeutralPrompt) {
+      msg = pack.askFieldDrainageNeutralPrompt(seasonArg);
+    } else {
+      msg = pack.askWaterloggingPrompt(seasonArg);
+    }
     return {
       text: formatScreen(msg),
       voiceText: msg,
       speakingStyle: SPEECH_STYLES.CURIOUS,
       cropLabel: pack.topicLabel,
-      options: pack.waterloggingOptions,
+      options: step5Options,
       links: [],
       collectedSummary: baseSummary,
       isConversationComplete: false,

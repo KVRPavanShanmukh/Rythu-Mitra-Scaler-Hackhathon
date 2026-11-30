@@ -11,6 +11,7 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { normalizeLanguageId } from '../../../src/services/i18n/languageConfig.js';
 import { prepareSpeechText } from '../../../src/services/tts/speechFormatter.js';
+import { convertTeluguNumbersForSpeech } from '../../../src/utils/teluguSpeech.js';
 import {
   lockVoiceConfiguration,
   TTS_PROVIDER_IDS,
@@ -80,7 +81,11 @@ export async function synthesizeWithExistingEdge(
 ) {
   const lang = normalizeLanguageId(languageId);
   const locked = lockVoiceConfiguration(lang, TTS_PROVIDER_IDS.EXISTING);
-  const spokenText = prepareSpeechText(text, lang);
+  let spokenText = prepareSpeechText(text, lang);
+  if (lang === 'te' && spokenText) {
+    // Convert any remaining numeric dosages (e.g. `10 గ్రాములు`) so Edge Telugu TTS never reads ASCII digits in English
+    spokenText = convertTeluguNumbersForSpeech(spokenText, { preserveMeasuredDosages: false });
+  }
 
   if (!spokenText) {
     const err = new Error('Empty speech text');

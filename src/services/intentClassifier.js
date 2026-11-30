@@ -678,6 +678,23 @@ export function classifyAgriculturalIntent(
     };
   }
 
+  const lastGuidedTurn = [...conversationHistory].reverse().find((t) => !t.isCustomQuestion);
+  const ongoingIntent = lastGuidedTurn?.intent;
+  const isAnsweringActiveDiversificationOption =
+    ongoingIntent === INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING &&
+    !lastGuidedTurn?.collectedSummary?.cropsEvaluated &&
+    Array.isArray(lastGuidedTurn?.options) &&
+    lastGuidedTurn.options.some((opt) => raw === opt || (opt.length >= 4 && raw.includes(opt)));
+
+  if (isAnsweringActiveDiversificationOption) {
+    return {
+      primaryIntent: INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING,
+      secondaryIntents: [],
+      matchedSignals: ['diversification-option-reply'],
+      negatedCompensation: hasCompNegation,
+    };
+  }
+
   if (hasDisease) {
     return {
       primaryIntent: INTENTS.CROP_DISEASE,
@@ -687,8 +704,6 @@ export function classifyAgriculturalIntent(
     };
   }
 
-  const lastGuidedTurn = [...conversationHistory].reverse().find((t) => !t.isCustomQuestion);
-  const ongoingIntent = lastGuidedTurn?.intent;
   const hasOngoingDiversification =
     ongoingIntent === INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING ||
     conversationHistory.some(

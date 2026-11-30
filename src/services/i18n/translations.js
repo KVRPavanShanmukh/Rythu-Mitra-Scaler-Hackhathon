@@ -28,6 +28,13 @@ export const UI_TRANSLATIONS = {
       languageSelectorLabel: 'Language',
       useLocationBtn: 'Use my location to suggest my language',
       locatingBtn: 'Checking region...',
+      languageLockTitle: 'Language cannot be changed while logged in',
+      languageLockMessage: (langName, stateName) =>
+        `Why do you want to change the language? You belong to ${langName}${
+          stateName ? ` (${stateName})` : ''
+        }, so please continue in this language until your problem gets fixed. If not, please log out.`,
+      languageLockContinueBtn: (langName) => `Continue in ${langName}`,
+      languageLockLogoutBtn: 'Log Out',
     },
 
     locationPrompt: {
@@ -307,9 +314,9 @@ export const UI_TRANSLATIONS = {
   },
 
   te: {
-    appName: 'రైతు మిత్ర',
+    appName: 'Rythu Mitra',
     appTagline: 'మీ పంటకు మీ స్నేహితుడు',
-    loading: 'రైతు మిత్ర లోడ్ అవుతోంది...',
+    loading: 'Rythu Mitra లోడ్ అవుతోంది...',
     freeBadge: '100% ఉచిత సేవ — లాగిన్ లేదా API కీ అవసరం లేదు',
 
     navAria: 'ప్రధాన విభాగాలు',
@@ -327,6 +334,13 @@ export const UI_TRANSLATIONS = {
       languageSelectorLabel: 'భాష',
       useLocationBtn: 'నా ప్రాంతం బట్టి భాషను సూచించండి',
       locatingBtn: 'ప్రాంతం చూస్తున్నాము...',
+      languageLockTitle: 'లాగిన్ అయి ఉన్నప్పుడు భాష మార్చలేరు',
+      languageLockMessage: (langName, stateName) =>
+        `మీరు భాషను ఎందుకు మార్చాలనుకుంటున్నారు? మీరు ${langName}${
+          stateName ? ` (${stateName})` : ''
+        } ప్రాంతానికి చెందినవారు కాబట్టి మీ సమస్య పరిష్కారమయ్యే వరకు ఇదే భాషలో కొనసాగండి. లేదంటే దయచేసి లాగ్ అవుట్ అవ్వండి.`,
+      languageLockContinueBtn: (langName) => `${langName} లోనే కొనసాగండి`,
+      languageLockLogoutBtn: 'లాగ్ అవుట్ అవ్వండి',
     },
 
     locationPrompt: {
@@ -605,9 +619,9 @@ export const UI_TRANSLATIONS = {
   },
 
   ta: {
-    appName: 'ரைது மித்ரா',
+    appName: 'Rythu Mitra',
     appTagline: 'உங்கள் பயிருக்கு உற்ற நண்பன்',
-    loading: 'ரைது மித்ரா திறக்கிறது...',
+    loading: 'Rythu Mitra திறக்கிறது...',
     freeBadge: '100% இலவச சேவை — உள்நுழைவு அல்லது API சாவி தேவையில்லை',
 
     navAria: 'முக்கிய பிரிவுகள்',
@@ -625,6 +639,13 @@ export const UI_TRANSLATIONS = {
       languageSelectorLabel: 'மொழி',
       useLocationBtn: 'என் பகுதிக்கேற்ற மொழியைப் பரிந்துரைக்கவும்',
       locatingBtn: 'பகுதியை சரிபார்க்கிறது...',
+      languageLockTitle: 'உள்நுழைந்திருக்கும்போது மொழியை மாற்ற முடியாது',
+      languageLockMessage: (langName, stateName) =>
+        `நீங்கள் ஏன் மொழியை மாற்ற விரும்புகிறீர்கள்? நீங்கள் ${langName}${
+          stateName ? ` (${stateName})` : ''
+        } பகுதியைச் சேர்ந்தவர்; எனவே உங்கள் பிரச்சனை தீரும் வரை இதே மொழியில் தொடரவும். இல்லையெனில் தயவுசெய்து வெளியேறவும் (Log Out).`,
+      languageLockContinueBtn: (langName) => `${langName} மொழியிலேயே தொடரவும்`,
+      languageLockLogoutBtn: 'வெளியேறு (Log Out)',
     },
 
     locationPrompt: {
@@ -904,9 +925,9 @@ export const UI_TRANSLATIONS = {
   },
 
   kn: {
-    appName: 'ರೈತ ಮಿತ್ರ',
+    appName: 'Rythu Mitra',
     appTagline: 'ನಿಮ್ಮ ಬೆಳೆಗೆ ಆತ್ಮೀಯ ಗೆಳೆಯ',
-    loading: 'ರೈತ ಮಿತ್ರ ತೆರೆಯುತ್ತಿದೆ...',
+    loading: 'Rythu Mitra ತೆರೆಯುತ್ತಿದೆ...',
     freeBadge: '100% ಉಚಿತ ಸೇವೆ — ಲಾಗಿನ್ ಅಥವಾ API ಕೀ ಅಗತ್ಯವಿಲ್ಲ',
 
     navAria: 'ಮುಖ್ಯ ವಿಭಾಗಗಳು',
@@ -924,6 +945,13 @@ export const UI_TRANSLATIONS = {
       languageSelectorLabel: 'ಭಾಷೆ',
       useLocationBtn: 'ನನ್ನ ಪ್ರದೇಶದ ಆಧಾರದಲ್ಲಿ ಭಾಷೆ ಸೂಚಿಸಿ',
       locatingBtn: 'ಪ್ರದೇಶ ನೋಡಲಾಗುತ್ತಿದೆ...',
+      languageLockTitle: 'ಲಾಗಿನ್ ಆಗಿರುವಾಗ ಭಾಷೆ ಬದಲಾಯಿಸಲಾಗುವುದಿಲ್ಲ',
+      languageLockMessage: (langName, stateName) =>
+        `ನೀವು ಭಾಷೆಯನ್ನು ಏಕೆ ಬದಲಾಯಿಸಲು ಬಯಸುತ್ತೀರಿ? ನೀವು ${langName}${
+          stateName ? ` (${stateName})` : ''
+        } ಪ್ರದೇಶಕ್ಕೆ ಸೇರಿದವರಾಗಿದ್ದೀರಿ; ಆದ್ದರಿಂದ ನಿಮ್ಮ ಸಮಸ್ಯೆ ಬಗೆಹರಿಯುವವರೆಗೆ ಇದೇ ಭಾಷೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ. ಇಲ್ಲದಿದ್ದರೆ ದಯವಿಟ್ಟು ಲಾಗ್ ಔಟ್ ಮಾಡಿ.`,
+      languageLockContinueBtn: (langName) => `${langName} ನಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ`,
+      languageLockLogoutBtn: 'ಲಾಗ್ ಔಟ್ ಮಾಡಿ',
     },
 
     locationPrompt: {
@@ -1203,9 +1231,9 @@ export const UI_TRANSLATIONS = {
   },
 
   ml: {
-    appName: 'കര്‍ഷക മിത്ര (Rythu Mitra)',
+    appName: 'Rythu Mitra',
     appTagline: 'നിങ്ങളുടെ വിളയുടെ ഉറ്റ തോഴൻ',
-    loading: 'റൈതു മിത്ര തുറക്കുന്നു...',
+    loading: 'Rythu Mitra തുറക്കുന്നു...',
     freeBadge: '100% സൗജന്യ സേവനം — ലോഗിൻ അല്ലെങ്കിൽ API കീ ആവശ്യമില്ല',
 
     navAria: 'പ്രധാന വിഭാഗങ്ങൾ',
@@ -1223,6 +1251,13 @@ export const UI_TRANSLATIONS = {
       languageSelectorLabel: 'ഭാഷ',
       useLocationBtn: 'എന്റെ പ്രദേശം അനുസരിച്ച് ഭാഷ നിർദ്ദേശിക്കുക',
       locatingBtn: 'പ്രദേശം പരിശോധിക്കുന്നു...',
+      languageLockTitle: 'ലോഗിൻ ചെയ്തിരിക്കുമ്പോൾ ഭാഷ മാറ്റാൻ കഴിയില്ല',
+      languageLockMessage: (langName, stateName) =>
+        `നിങ്ങൾ എന്തിനാണ് ഭാഷ മാറ്റാൻ ആഗ്രഹിക്കുന്നത്? നിങ്ങൾ ${langName}${
+          stateName ? ` (${stateName})` : ''
+        } മേഖലയിൽ ഉൾപ്പെടുന്നയാളാണ്; അതിനാൽ നിങ്ങളുടെ പ്രശ്നം പരിഹരിക്കുന്നതുവരെ ഈ ഭാഷയിൽ തന്നെ തുടരുക. അല്ലെങ്കിൽ ദയവായി ലോഗ് ഔട്ട് ചെയ്യുക.`,
+      languageLockContinueBtn: (langName) => `${langName} ഭാഷയിൽ തുടരുക`,
+      languageLockLogoutBtn: 'ലോഗ് ഔട്ട് ചെയ്യുക',
     },
 
     locationPrompt: {

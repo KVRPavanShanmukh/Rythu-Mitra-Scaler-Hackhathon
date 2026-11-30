@@ -1,8 +1,9 @@
-import { Languages, Sprout } from 'lucide-react';
+import { Languages } from 'lucide-react';
 import { getLanguageConfig } from '../services/i18n/languageConfig';
 import { getTranslations } from '../services/i18n/translations';
 import { MicButton } from './MicButton';
 import { RecordingStatus } from './RecordingStatus';
+import { RythuMitraLogo } from './RythuMitraLogo';
 import { SpokenDraftVerifier } from './SpokenDraftVerifier';
 
 export function WelcomeScreen({
@@ -30,8 +31,8 @@ export function WelcomeScreen({
   return (
     <section className="flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
       <div className="w-full max-w-xl rounded-3xl border border-[#D7E8DA] bg-white px-6 py-8 text-center shadow-sm sm:px-10 sm:py-10">
-        <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E8F5EC] text-[#1B7A3E] shadow-xs">
-          <Sprout className="h-9 w-9" aria-hidden="true" />
+        <div className="mx-auto mb-4 flex justify-center">
+          <RythuMitraLogo className="h-16 w-16 rounded-2xl shadow-sm" />
         </div>
 
         <h1 className="text-3xl font-bold tracking-tight text-[#13301E] sm:text-4xl">

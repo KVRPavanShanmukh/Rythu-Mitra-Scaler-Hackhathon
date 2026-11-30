@@ -25,6 +25,7 @@ import {
   isDiversificationSpecificQuery,
 } from './cropDiversificationEngine.js';
 import { resolveAdministrativeLocation } from './locationContext.js';
+import { evaluateConversationAnomaly } from './anomalyDetector.js';
 import { SPEECH_STYLES } from './tts/speechStyle.js';
 
 export { INTENTS, classifyAgriculturalIntent, SPEECH_STYLES };
@@ -115,6 +116,14 @@ export function extractCompensationState(
 
   for (let i = 0; i < turns.length; i += 1) {
     const turn = turns[i];
+    if (turn?.collectedSummary?.locationReset) {
+      state.location = null;
+      delete state.district;
+      delete state.mandal;
+      state.vagueLocation = null;
+      state.needsCustomLocation = false;
+      continue;
+    }
     const raw = (turn.question || '').trim();
     if (!state.acres && turn.collectedSummary?.acres) {
       state.acres = turn.collectedSummary.acres;
@@ -937,14 +946,18 @@ export function getAgriculturalAdviceWithMeta(
 ) {
   let languageId = 'te';
   let regionId = 'coastal';
+  let hasExplicitRegion = false;
   let isExplicitCustomQuestion = false;
   let locationContext = null;
+  let detectedLocation = null;
 
   if (regionOrOptions && typeof regionOrOptions === 'object') {
     languageId = normalizeLanguageId(regionOrOptions.languageId || 'en');
+    hasExplicitRegion = Boolean(regionOrOptions.regionId);
     regionId = getRegionMeta(languageId, regionOrOptions.regionId).regionId;
     isExplicitCustomQuestion = Boolean(regionOrOptions.isCustomQuestion);
     locationContext = regionOrOptions.locationContext || regionOrOptions.location || null;
+    detectedLocation = regionOrOptions.detectedLocation || null;
   } else {
     // Legacy signature support: if caller passes a Telugu slangId string directly, default language to 'te'
     const rawStr = typeof regionOrOptions === 'string' ? regionOrOptions : 'coastal';
@@ -956,6 +969,7 @@ export function getAgriculturalAdviceWithMeta(
             )
           ? 'te'
           : 'en';
+    hasExplicitRegion = !['en', 'te', 'ta', 'kn', 'ml'].includes(rawStr);
     regionId = getRegionMeta(languageId, rawStr).regionId;
   }
 
@@ -988,8 +1002,122 @@ export function getAgriculturalAdviceWithMeta(
     };
   }
 
-  // Handle "Continue previous topic: ..." chip clicked after a custom question
+  // Evaluate geographic, regional-slang, and claim consistency anomalies
   const priorFlow = getPriorIncompleteFlowLabel(conversationHistory, pack, languageId);
+  const anomalyEval = evaluateConversationAnomaly({
+    farmerMessage: cleaned,
+    conversationHistory,
+    languageId,
+    regionId,
+    hasExplicitRegion,
+    locationContext,
+    detectedLocation,
+  });
+
+  if (anomalyEval.hasAnomaly) {
+    return {
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
+      intent: primaryIntent,
+      secondaryIntents,
+      anomalyDetected: true,
+      anomalyType: anomalyEval.anomalyType,
+      cropLabel: pack.labels.assistantName,
+      ...anomalyEval.response,
+    };
+  }
+
+  if (anomalyEval.resolutionAction === 'reset_location' && anomalyEval.response) {
+    return {
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
+      intent: priorFlow.intent || primaryIntent,
+      secondaryIntents,
+      cropLabel: pack.labels.assistantName,
+      ...anomalyEval.response,
+    };
+  }
+
+  // If the farmer confirmed/explained an earlier anomaly, resume the prior flow cleanly
+  if (anomalyEval.resolutionAction === 'confirmed') {
+    const cleanTurnsForResume = conversationHistory
+      .filter((t) => !t?.isCustomQuestion)
+      .map((t) =>
+        t?.collectedSummary?.pendingAnomaly
+          ? {
+              ...t,
+              collectedSummary: {
+                ...t.collectedSummary,
+                pendingAnomaly: undefined,
+              },
+            }
+          : t
+      );
+    const effectiveLocationContext =
+      locationContext || anomalyEval.confirmedExternalLocation || null;
+    const resumeIntent = priorFlow.intent || primaryIntent;
+    const attachConfirmationMeta = (resObj) => ({
+      languageId,
+      regionId,
+      originalTranscript: cleaned,
+      intent: resumeIntent,
+      secondaryIntents: [],
+      ...resObj,
+      text: anomalyEval.resolvedBanner
+        ? `${anomalyEval.resolvedBanner}\n\n${resObj.text}`
+        : resObj.text,
+      collectedSummary: {
+        ...(resObj.collectedSummary || {}),
+        anomalyResolved: true,
+        ...(anomalyEval.confirmedExternalLocation
+          ? { confirmedExternalLocation: anomalyEval.confirmedExternalLocation }
+          : {}),
+      },
+    });
+
+    if (resumeIntent === INTENTS.CROP_DIVERSIFICATION_AND_RISK_PLANNING) {
+      return attachConfirmationMeta(
+        buildDiversificationAndRiskTurn({
+          farmerMessage: '',
+          conversationHistory: cleanTurnsForResume,
+          languageId,
+          regionId,
+          locationContext: effectiveLocationContext,
+        })
+      );
+    }
+    if (resumeIntent === INTENTS.CROP_LOSS_COMPENSATION) {
+      return attachConfirmationMeta(
+        buildCompensationTurn('', cleanTurnsForResume, languageId, regionId, false, effectiveLocationContext)
+      );
+    }
+    if (resumeIntent === INTENTS.GOVERNMENT_SCHEMES) {
+      return attachConfirmationMeta(
+        buildGovernmentSchemesTurn('', cleanTurnsForResume, languageId, regionId)
+      );
+    }
+    if (resumeIntent === INTENTS.CROP_DISEASE) {
+      const lastMsg = cleanTurnsForResume[cleanTurnsForResume.length - 1]?.question || '';
+      return attachConfirmationMeta(
+        buildCropDiseaseTurn(lastMsg, cleanTurnsForResume.slice(0, -1), languageId, regionId)
+      );
+    }
+  }
+
+  const withConfirmedAnomalyMeta = (turnObj) => {
+    if (!anomalyEval.confirmedExternalLocation) return turnObj;
+    return {
+      ...turnObj,
+      collectedSummary: {
+        ...(turnObj.collectedSummary || {}),
+        confirmedExternalLocation: anomalyEval.confirmedExternalLocation,
+      },
+    };
+  };
+
+  // Handle "Continue previous topic: ..." chip clicked after a custom question
   if (cleaned.startsWith(customPack.resumePrevPrefix) && priorFlow.intent) {
     const guidedHistory = conversationHistory.filter((t) => !t.isCustomQuestion);
     const resumeMsg = guidedHistory[guidedHistory.length - 1]?.question || '';
@@ -1108,14 +1236,14 @@ export function getAgriculturalAdviceWithMeta(
       secondaryIntents,
       locationContext,
     });
-    return {
+    return withConfirmedAnomalyMeta({
       languageId,
       regionId,
       originalTranscript: cleaned,
       intent: primaryIntent,
       secondaryIntents,
       ...result,
-    };
+    });
   }
 
   if (primaryIntent === INTENTS.CROP_LOSS_COMPENSATION) {
@@ -1127,14 +1255,14 @@ export function getAgriculturalAdviceWithMeta(
       secondaryIntents.includes(INTENTS.CROP_DISEASE),
       locationContext
     );
-    return {
+    return withConfirmedAnomalyMeta({
       languageId,
       regionId,
       originalTranscript: cleaned,
       intent: primaryIntent,
       secondaryIntents,
       ...result,
-    };
+    });
   }
 
   if (primaryIntent === INTENTS.GOVERNMENT_SCHEMES) {

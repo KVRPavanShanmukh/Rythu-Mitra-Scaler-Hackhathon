@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, FlaskConical, Loader2, ShieldCheck, Sprout, X } from 'lucide-react';
+import { CheckCircle2, FlaskConical, Loader2, ShieldCheck, X } from 'lucide-react';
 import { FarmerSetupScreen } from './components/FarmerSetupScreen';
 import { Header } from './components/Header';
 import { HistoryView } from './components/HistoryView';
 import { ModeNavigation } from './components/ModeNavigation';
 import { NotesView } from './components/NotesView';
+import { RythuMitraLogo } from './components/RythuMitraLogo';
 import { VoiceAssistantView } from './components/VoiceAssistantView';
 import { VoiceTestingView } from './components/VoiceTestingView';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
@@ -66,8 +67,10 @@ export function App() {
   const initialLangPrefs = useMemo(() => loadLanguagePreferences(), []);
 
   const [showVoiceTest, setShowVoiceTest] = useState(isVoiceTestUrl);
-  const [languageId, setLanguageId] = useState(initialLangPrefs.languageId);
-  const [regionId, setRegionId] = useState(initialLangPrefs.regionId);
+  // Default UI language is always English (`en`) until a logged-in session restores a farmer's language or user selects one while logged out
+  const [languageId, setLanguageId] = useState('en');
+  const [regionId, setRegionId] = useState(getLanguageConfig('en').defaultRegionId);
+  const [languageSwitchGuard, setLanguageSwitchGuard] = useState(null);
   const [locationPermission, setLocationPermission] = useState(
     initialLangPrefs.locationPermission
   );
@@ -112,6 +115,7 @@ export function App() {
   languageIdRef.current = languageId;
   const regionIdRef = useRef(regionId);
   regionIdRef.current = regionId;
+  const detectedLocationRef = useRef(null);
 
   const t = useMemo(() => getTranslations(languageId), [languageId]);
   const activeRegionMeta = useMemo(
@@ -203,11 +207,13 @@ export function App() {
           setHistoryItems(normalizedHistory);
           setNotes(Array.isArray(loadedFarmer.notes) ? loadedFarmer.notes : []);
           setSavedFarmerId(loadedFarmer.rythuId);
-          if (normalizedFarmer.slangId) {
-            setRegionId(
-              getRegionMeta(languageIdRef.current, normalizedFarmer.slangId).regionId
-            );
-          }
+          const farmerLang = normalizeLanguageId(loadedFarmer.languageId || 'en');
+          const resolvedRegion = normalizedFarmer.slangId
+            ? getRegionMeta(farmerLang, normalizedFarmer.slangId).regionId
+            : getLanguageConfig(farmerLang).defaultRegionId;
+          setLanguageId(farmerLang);
+          setRegionId(resolvedRegion);
+          saveLanguagePreferences({ languageId: farmerLang, regionId: resolvedRegion });
           setSetupStep(normalizedFarmer.slangId ? 'ready' : 'region');
           if (!cancelled) setIsBootstrapping(false);
           return;
@@ -222,6 +228,12 @@ export function App() {
       const savedToken = savedId ? getSavedSessionToken(savedId) : '';
       if (!savedId || !savedToken) {
         if (!cancelled) {
+          saveLanguagePreferences({
+            languageId: 'en',
+            regionId: getLanguageConfig('en').defaultRegionId,
+          });
+          setLanguageId('en');
+          setRegionId(getLanguageConfig('en').defaultRegionId);
           setSetupStep('id');
           setIsBootstrapping(false);
         }
@@ -248,17 +260,25 @@ export function App() {
           setActiveConversationId(savedConvId);
         }
 
-        if (loadedFarmer.slangId) {
-          setRegionId(
-            getRegionMeta(languageIdRef.current, loadedFarmer.slangId).regionId
-          );
-        }
+        const farmerLang = normalizeLanguageId(loadedFarmer.languageId || 'en');
+        const resolvedRegion = loadedFarmer.slangId
+          ? getRegionMeta(farmerLang, loadedFarmer.slangId).regionId
+          : getLanguageConfig(farmerLang).defaultRegionId;
+        setLanguageId(farmerLang);
+        setRegionId(resolvedRegion);
+        saveLanguagePreferences({ languageId: farmerLang, regionId: resolvedRegion });
 
         setSetupStep(loadedFarmer.slangId ? 'ready' : 'region');
       } catch {
         if (!cancelled) {
           sessionTokenRef.current = '';
           setSavedFarmerId('');
+          saveLanguagePreferences({
+            languageId: 'en',
+            regionId: getLanguageConfig('en').defaultRegionId,
+          });
+          setLanguageId('en');
+          setRegionId(getLanguageConfig('en').defaultRegionId);
           setSetupStep('id');
         }
       } finally {
@@ -277,6 +297,29 @@ export function App() {
   const handleSelectLanguage = useCallback(
     (nextLangRaw, preferredRegionId = null) => {
       const nextLang = normalizeLanguageId(nextLangRaw);
+
+      // Logged-in farmer language lock: cannot switch to another language without logging out
+      if (farmerRef.current?.id) {
+        const lockedLang = normalizeLanguageId(
+          farmerRef.current.languageId || languageIdRef.current
+        );
+        if (nextLang !== lockedLang) {
+          const cfg = getLanguageConfig(lockedLang);
+          const currentRegionMeta = getRegionMeta(lockedLang, regionIdRef.current);
+          setLanguageSwitchGuard({
+            attemptedLang: nextLang,
+            currentLang: lockedLang,
+            langNativeName: cfg.nativeName,
+            stateLabel:
+              farmerRef.current.stateLabel ||
+              currentRegionMeta.stateLabel ||
+              cfg.regionSummary,
+          });
+          return false;
+        }
+      }
+
+      setLanguageSwitchGuard(null);
       stopSpeaking();
       const regionMeta = getRegionMeta(nextLang, preferredRegionId);
 
@@ -290,7 +333,7 @@ export function App() {
       setLocationSuggestion(null);
       setSetupError(null);
 
-      // Update farmer's active region preference cleanly WITHOUT altering Farmer ID, history, or notes
+      // Update farmer's regional preference within their locked language
       if (farmerRef.current?.id) {
         if (getDbSession()?.sessionToken) {
           updateFarmerProfileDb({
@@ -317,6 +360,7 @@ export function App() {
           .then((updated) => setFarmer(updated))
           .catch(() => {});
       }
+      return true;
     },
     [stopSpeaking]
   );
@@ -328,6 +372,9 @@ export function App() {
       setLocationPermission(result.permission);
       saveLanguagePreferences({ locationPermission: result.permission });
       setLocationSuggestion(result.suggestion);
+      if (result.suggestion?.status === 'suggested') {
+        detectedLocationRef.current = result.suggestion;
+      }
     } finally {
       setIsLocating(false);
     }
@@ -335,7 +382,7 @@ export function App() {
 
   const handleAcceptSuggestedLanguage = useCallback(
     (suggestedLangId, suggestedRegionId) => {
-      handleSelectLanguage(suggestedLangId, suggestedRegionId);
+      return handleSelectLanguage(suggestedLangId, suggestedRegionId);
     },
     [handleSelectLanguage]
   );
@@ -468,11 +515,14 @@ export function App() {
           setFarmer(normalizedFarmer);
           setHistoryItems(normalizedHistory);
           setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
-          if (normalizedFarmer.slangId) {
-            setRegionId(
-              getRegionMeta(languageIdRef.current, normalizedFarmer.slangId).regionId
-            );
-          }
+          const farmerLang = normalizeLanguageId(loaded.languageId || languageIdRef.current || 'en');
+          const resolvedRegion = normalizedFarmer.slangId
+            ? getRegionMeta(farmerLang, normalizedFarmer.slangId).regionId
+            : getLanguageConfig(farmerLang).defaultRegionId;
+          setLanguageId(farmerLang);
+          setRegionId(resolvedRegion);
+          saveLanguagePreferences({ languageId: farmerLang, regionId: resolvedRegion });
+          setLanguageSwitchGuard(null);
           const savedConvId = getSavedActiveConversationId(loaded.rythuId);
           setActiveConversationId(
             savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
@@ -495,11 +545,14 @@ export function App() {
           setFarmer(loaded);
           setHistoryItems(normalizedHistory);
           setNotes(Array.isArray(loaded.notes) ? loaded.notes : []);
-          if (loaded.slangId) {
-            setRegionId(
-              getRegionMeta(languageIdRef.current, loaded.slangId).regionId
-            );
-          }
+          const farmerLang = normalizeLanguageId(loaded.languageId || languageIdRef.current || 'en');
+          const resolvedRegion = loaded.slangId
+            ? getRegionMeta(farmerLang, loaded.slangId).regionId
+            : getLanguageConfig(farmerLang).defaultRegionId;
+          setLanguageId(farmerLang);
+          setRegionId(resolvedRegion);
+          saveLanguagePreferences({ languageId: farmerLang, regionId: resolvedRegion });
+          setLanguageSwitchGuard(null);
           const savedConvId = getSavedActiveConversationId(loaded.id);
           setActiveConversationId(
             savedConvId && normalizedHistory.some((c) => c.id === savedConvId)
@@ -688,6 +741,11 @@ export function App() {
     setShowPinSetupModal(false);
     setLegacyPinSuccess(false);
     setLegacyPinError('');
+    setLanguageSwitchGuard(null);
+    const defaultRegion = getLanguageConfig('en').defaultRegionId;
+    saveLanguagePreferences({ languageId: 'en', regionId: defaultRegion });
+    setLanguageId('en');
+    setRegionId(defaultRegion);
     setSetupStep('id');
   }, [clearMicError, resetTranscript, stopListening, stopSpeaking]);
 
@@ -789,6 +847,7 @@ export function App() {
         const result = getAgriculturalAdviceWithMeta(cleaned, priorTurns, {
           languageId: convLang,
           regionId: activeRegion,
+          detectedLocation: detectedLocationRef.current,
           isCustomQuestion: isExplicitCustom,
         });
 
@@ -1073,9 +1132,7 @@ export function App() {
   if (isBootstrapping) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#F4F9F4] text-[#145E2F]">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1B7A3E] text-white shadow-sm">
-          <Sprout className="h-8 w-8" aria-hidden="true" />
-        </div>
+        <RythuMitraLogo className="h-14 w-14 rounded-2xl shadow-sm" />
         <div className="inline-flex items-center gap-2 text-base font-bold">
           <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
           <span>{t.loading}</span>
@@ -1095,6 +1152,9 @@ export function App() {
           error={setupError}
           reassignedFromId={reassignedFromId}
           pendingLoginNotice={pendingLoginNotice}
+          languageSwitchGuard={languageSwitchGuard}
+          onDismissLanguageGuard={() => setLanguageSwitchGuard(null)}
+          onLogout={handleSwitchFarmer}
           onSelectLanguage={handleSelectLanguage}
           onRequestLocationSuggestion={handleRequestLocationSuggestion}
           isLocating={isLocating}
@@ -1120,6 +1180,8 @@ export function App() {
         languageId={languageId}
         farmerId={farmer?.id}
         regionLabel={activeRegionMeta.shortLabel || activeRegionMeta.label}
+        languageSwitchGuard={languageSwitchGuard}
+        onDismissLanguageGuard={() => setLanguageSwitchGuard(null)}
         onSelectLanguage={handleSelectLanguage}
         onRequestLocationSuggestion={handleRequestLocationSuggestion}
         isLocating={isLocating}

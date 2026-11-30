@@ -16,9 +16,10 @@ export const REGIONAL_CONTEXTS_BY_LANGUAGE = {
       regionId: 'indian_english',
       stateId: 'in',
       stateLabel: 'India',
-      label: 'Indian English',
-      districts: 'Andhra Pradesh, Telangana, Tamil Nadu, Karnataka, Kerala',
-      samplePhrase: 'Clear South Indian farming terminology',
+      label: 'Standard English (Indian English)',
+      shortLabel: 'Standard English',
+      districts: 'Standard pan-India & translation-ready English baseline (Google Translate / Standard)',
+      samplePhrase: 'Clear standard South Indian farming terminology',
     },
   ],
   te: [
@@ -64,8 +65,8 @@ export const REGIONAL_CONTEXTS_BY_LANGUAGE = {
       stateLabel: 'ఇతర ప్రాంతం',
       label: 'సాధారణ తెలుగు (Standard Telugu)',
       shortLabel: 'సాధారణ తెలుగు',
-      districts: 'సరిహద్దు మరియు ఇతర ప్రాంతాలు',
-      samplePhrase: 'మీ పంట సమస్యకు స్పష్టమైన తెలుగులో సలహా',
+      districts: 'సరిహద్దు ప్రాంతాలు & ప్రామాణిక అనువాద రూపం (Google Translate / Standard)',
+      samplePhrase: 'మీ పంట సమస్యకు స్పష్టమైన ప్రామాణిక తెలుగులో సలహా',
     },
   ],
   ta: [
@@ -95,6 +96,15 @@ export const REGIONAL_CONTEXTS_BY_LANGUAGE = {
       shortLabel: 'தென் தமிழ்நாடு',
       districts: 'மதுரை, தேனி, திண்டுக்கல், திருநெல்வேலி, தஞ்சாவூர்',
       samplePhrase: 'கழனியில் நெற்பயிரை கவனமாகப் பாருங்கள்',
+    },
+    {
+      regionId: 'standard',
+      stateId: 'tn',
+      stateLabel: 'தமிழ்நாடு',
+      label: 'பொதுத் தமிழ் (Standard Tamil)',
+      shortLabel: 'பொதுத் தமிழ்',
+      districts: 'அனைத்து தமிழ்நாடு & பொது மொழிபெயர்ப்பு தரம் (Google Translate / Standard)',
+      samplePhrase: 'உங்கள் பயிர் பிரச்சனைக்குத் தெளிவான பொதுத் தமிழில் ஆலோசனை',
     },
   ],
   kn: [
@@ -134,6 +144,15 @@ export const REGIONAL_CONTEXTS_BY_LANGUAGE = {
       districts: 'ಮಂಗಳೂರು, ಉಡುಪಿ, ಉತ್ತರ ಕನ್ನಡ',
       samplePhrase: 'ತೋಟ ಮತ್ತು ಗದ್ದೆಯಲ್ಲಿ ನೀರು ನಿಲ್ಲದಂತೆ ನೋಡಿ',
     },
+    {
+      regionId: 'standard',
+      stateId: 'ka',
+      stateLabel: 'ಕರ್ನಾಟಕ',
+      label: 'ಪ್ರಮಾಣಿತ ಕನ್ನಡ (Standard Kannada)',
+      shortLabel: 'ಪ್ರಮಾಣಿತ ಕನ್ನಡ',
+      districts: 'ಎಲ್ಲಾ ಕರ್ನಾಟಕ ಮತ್ತು ಪ್ರಮಾಣಿತ ಅನುವಾದ ರೂಪ (Google Translate / Standard)',
+      samplePhrase: 'ನಿಮ್ಮ ಬೆಳೆ ಸಮಸ್ಯೆಗೆ ಸ್ಪಷ್ಟವಾದ ಪ್ರಮಾಣಿತ ಕನ್ನಡದಲ್ಲಿ ಸಲಹೆ',
+    },
   ],
   ml: [
     {
@@ -162,6 +181,15 @@ export const REGIONAL_CONTEXTS_BY_LANGUAGE = {
       shortLabel: 'തെക്കൻ കേരളം',
       districts: 'തിരുവനന്തപുരം, കൊല്ലം, ആലപ്പുഴ, കോട്ടയം, പത്തനംതിട്ട',
       samplePhrase: 'കൃഷിയിലെ മാറ്റങ്ങൾ ഉടൻ കൃഷിഭവനിൽ അറിയിക്കുക',
+    },
+    {
+      regionId: 'standard',
+      stateId: 'kl',
+      stateLabel: 'കേരളം',
+      label: 'പ്രമാണ മലയാളം (Standard Malayalam)',
+      shortLabel: 'പ്രമാണ മലയാളം',
+      districts: 'എല്ലാ കേരളവും സ്റ്റാൻഡേർഡ് പരിഭാഷാ രൂപവും (Google Translate / Standard)',
+      samplePhrase: 'നിങ്ങളുടെ വിള പ്രശ്നത്തിന് വ്യക്തമായ പ്രമാണ മലയാളത്തിൽ നിർദ്ദേശം',
     },
   ],
 };

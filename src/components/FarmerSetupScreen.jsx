@@ -11,12 +11,13 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  LogOut,
   MapPin,
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  Sprout,
 } from 'lucide-react';
+import { RythuMitraLogo } from './RythuMitraLogo';
 import {
   isValidPin,
   isValidSecurityAnswer,
@@ -45,6 +46,9 @@ export function FarmerSetupScreen({
   error,
   reassignedFromId,
   pendingLoginNotice = null,
+  languageSwitchGuard = null,
+  onDismissLanguageGuard,
+  onLogout,
   onSelectLanguage,
   onRequestLocationSuggestion,
   isLocating = false,
@@ -300,8 +304,8 @@ export function FarmerSetupScreen({
     <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F4F9F4] px-4 py-8 text-[#13301E]">
       <div className="w-full max-w-xl rounded-3xl border border-[#D7E8DA] bg-white p-6 shadow-sm sm:p-8">
         <div className="text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1B7A3E] text-white shadow-sm">
-            <Sprout className="h-9 w-9" aria-hidden="true" />
+          <div className="mx-auto mb-4 flex justify-center">
+            <RythuMitraLogo className="h-16 w-16 rounded-2xl shadow-sm" />
           </div>
           <h1 className="text-3xl font-bold text-[#13301E]">{t.appName}</h1>
           <p className="mt-1 text-base font-semibold text-[#1B7A3E]">
@@ -331,6 +335,47 @@ export function FarmerSetupScreen({
             onAcceptSuggestedLanguage={onAcceptSuggestedLanguage}
             onDismissSuggestion={onDismissSuggestion}
           />
+
+          {languageSwitchGuard && (
+            <div
+              role="alert"
+              className="mt-3 rounded-2xl border-2 border-[#FCD34D] bg-[#FFFBEB] p-3.5 text-[#92400E]"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" aria-hidden="true" />
+                <div className="space-y-2">
+                  <p className="text-xs font-bold sm:text-sm">
+                    {t.header.languageLockTitle}
+                  </p>
+                  <p className="text-xs leading-relaxed text-[#78350F]">
+                    {t.header.languageLockMessage(
+                      languageSwitchGuard.langNativeName,
+                      languageSwitchGuard.stateLabel
+                    )}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onDismissLanguageGuard}
+                      className="rounded-xl bg-[#1B7A3E] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#145E2F]"
+                    >
+                      {t.header.languageLockContinueBtn(languageSwitchGuard.langNativeName)}
+                    </button>
+                    {onLogout && (
+                      <button
+                        type="button"
+                        onClick={onLogout}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#F59E0B] bg-white px-3.5 py-1.5 text-xs font-bold text-[#92400E] transition hover:bg-[#FEF3C7]"
+                      >
+                        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t.header.languageLockLogoutBtn}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {error && (

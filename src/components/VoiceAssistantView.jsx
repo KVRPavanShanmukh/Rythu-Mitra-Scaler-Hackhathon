@@ -12,7 +12,6 @@ import {
   PlayCircle,
   RotateCcw,
   Send,
-  Sprout,
   X,
 } from 'lucide-react';
 import { getLanguageConfig } from '../services/i18n/languageConfig';
@@ -20,6 +19,7 @@ import { getTranslations } from '../services/i18n/translations';
 import { FallbackTextInput } from './FallbackTextInput';
 import { MicButton } from './MicButton';
 import { RecordingStatus } from './RecordingStatus';
+import { RythuMitraLogo } from './RythuMitraLogo';
 import { SpeakerButton } from './SpeakerButton';
 import { SpokenDraftVerifier } from './SpokenDraftVerifier';
 import { WelcomeScreen } from './WelcomeScreen';
@@ -166,9 +166,7 @@ export function VoiceAssistantView({
                 >
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EDF5EE] pb-3">
                     <div className="flex items-center gap-2.5">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1B7A3E] text-white">
-                        <Sprout className="h-5 w-5" aria-hidden="true" />
-                      </span>
+                      <RythuMitraLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold text-[#13301E] sm:text-lg">
