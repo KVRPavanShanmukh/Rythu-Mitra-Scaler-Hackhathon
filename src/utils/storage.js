@@ -3,6 +3,7 @@ import { getTranslations } from '../services/i18n/translations.js';
 
 const HISTORY_STORAGE_KEY = 'rythu_mitra_history_v1';
 const NOTES_STORAGE_KEY = 'rythu_mitra_notes_v1';
+const REVIEWS_STORAGE_KEY = 'rythu_mitra_reviews_v1';
 
 export function getSavedActiveConversationId(farmerId) {
   if (!farmerId) return '';
@@ -263,4 +264,77 @@ export function formatLocalizedTimestamp(isoString, languageId = 'en') {
 
 export function formatTeluguTimestamp(isoString) {
   return formatLocalizedTimestamp(isoString, 'te');
+}
+
+export function loadReviews() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(REVIEWS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveReview(reviewInput) {
+  if (!reviewInput || typeof reviewInput !== 'object') return null;
+
+  const ratingNum = Number(reviewInput.rating);
+  if (!Number.isFinite(ratingNum) || Math.round(ratingNum) < 1) {
+    return null;
+  }
+  const clampedRating = Math.min(5, Math.max(1, Math.round(ratingNum)));
+
+  const cleanFeatureFeedback = {};
+  if (
+    reviewInput.featureFeedback &&
+    typeof reviewInput.featureFeedback === 'object'
+  ) {
+    for (const [key, value] of Object.entries(reviewInput.featureFeedback)) {
+      const trimmed = typeof value === 'string' ? value.trim() : '';
+      if (trimmed) {
+        cleanFeatureFeedback[key] = trimmed;
+      }
+    }
+  }
+
+  const record = {
+    id:
+      reviewInput.id ||
+      `rev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    farmerId:
+      typeof reviewInput.farmerId === 'string'
+        ? reviewInput.farmerId.trim()
+        : '',
+    languageId: normalizeLanguageId(reviewInput.languageId || 'en'),
+    screenContext:
+      typeof reviewInput.screenContext === 'string'
+        ? reviewInput.screenContext
+        : 'app',
+    featureFeedback: cleanFeatureFeedback,
+    rating: clampedRating,
+    improvements:
+      typeof reviewInput.improvements === 'string'
+        ? reviewInput.improvements.trim()
+        : '',
+    suggestions:
+      typeof reviewInput.suggestions === 'string'
+        ? reviewInput.suggestions.trim()
+        : '',
+    createdAt: reviewInput.createdAt || new Date().toISOString(),
+  };
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const existing = loadReviews();
+      const next = [record, ...existing].slice(0, 100);
+      localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return record;
 }

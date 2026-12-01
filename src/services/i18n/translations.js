@@ -311,6 +311,109 @@ export const UI_TRANSLATIONS = {
       deleteBtn: 'Delete',
       cropTags: ['Paddy', 'Chilli', 'Cotton', 'Groundnut', 'Maize', 'Other'],
     },
+
+    review: {
+      buttonLabel: 'Review',
+      footerHint: 'Share your experience with all features & suggestions',
+      modalTitle: 'Application Review',
+      modalSubtitle:
+        'You can review in any form — type manually in your own words in any language, or tap Speak to dictate.',
+      closeAria: 'Close review form',
+      writeTab: 'Write Review',
+      pastTab: (count) => `Saved Reviews (${count})`,
+      featureSectionTitle: 'How was your experience with each feature?',
+      featureSectionHint:
+        'Type manually (or speak) about the features you used in Rythu Mitra.',
+      features: [
+        {
+          id: 'language_region',
+          title: 'Language Selection, Location & Regional Terms',
+          question:
+            'How was your experience choosing your language, location suggestion, and regional farming words?',
+          placeholder: 'Type your experience with languages and regional terms...',
+        },
+        {
+          id: 'farmer_auth',
+          title: 'Farmer ID, 4-Digit PIN & Login Security',
+          question:
+            'How was your experience creating or logging into your Farmer ID, 4-digit PIN, and security question?',
+          placeholder: 'Type your experience with Farmer ID and PIN login...',
+        },
+        {
+          id: 'voice_input_draft',
+          title: 'Voice Speaking, Draft Verification & Typing',
+          question:
+            'How was your experience speaking with the mic, checking/editing your spoken draft, or typing questions?',
+          placeholder: 'Type your experience with speaking, draft review, or typing...',
+        },
+        {
+          id: 'voice_output',
+          title: 'Voice Playback (Listen / Audio Quality)',
+          question:
+            'How was your experience listening to the spoken voice responses (clarity, speed, and pronunciation)?',
+          placeholder: 'Type your experience with the voice playback...',
+        },
+        {
+          id: 'agri_guidance',
+          title: 'Crop Advice, Schemes, Risk Planning & Custom Questions',
+          question:
+            'How was your experience with crop disease care, compensation, government schemes, next-crop planning, and custom questions?',
+          placeholder: 'Type your experience with the farming advice and custom questions...',
+        },
+        {
+          id: 'history_notes',
+          title: 'Past History & My Crop Notes',
+          question:
+            'How was your experience viewing/continuing Past History and saving, dictating, or editing Crop Notes?',
+          placeholder: 'Type your experience with History and Notes...',
+        },
+      ],
+      dictateBtn: 'Speak',
+      stopDictateBtn: 'Stop',
+      listeningHint: 'Listening...',
+      ratingSectionTitle: 'Overall Rating (Out of 5)',
+      ratingQuestion: 'How would you rate Rythu Mitra overall out of 5?',
+      ratingValue: (score) => `${score} / 5`,
+      ratingLabels: {
+        1: 'Poor',
+        2: 'Fair',
+        3: 'Good',
+        4: 'Very Good',
+        5: 'Excellent',
+      },
+      improvementsTitle: 'Places That Need to Improve',
+      improvementsQuestion:
+        'Which places or parts of the application need improvement? Please type manually.',
+      improvementsPlaceholder:
+        'Type manually which screens, features, or steps need improvement...',
+      suggestionsTitle: 'Your Suggestions',
+      suggestionsQuestion:
+        'Do you have any suggestions or new ideas for Rythu Mitra? Please type manually.',
+      suggestionsPlaceholder:
+        'Type your suggestions or ideas manually here...',
+      manualOnlyNote:
+        'Please type your honest feedback manually in your own words (no preset options).',
+      validation: {
+        missingRating: 'Please select a rating out of 5 stars before submitting.',
+        missingFeedback:
+          'Please type at least one feature experience, improvement area, or suggestion.',
+      },
+      submitBtn: 'Submit Review',
+      cancelBtn: 'Cancel',
+      successTitle: 'Thank you for your review!',
+      successDesc:
+        'Your detailed review and suggestions have been saved.',
+      writeAnotherBtn: 'Write Another Review',
+      viewSavedBtn: 'View Saved Reviews',
+      doneBtn: 'Close',
+      emptyPastTitle: 'No reviews submitted yet',
+      emptyPastDesc:
+        'Your submitted reviews, ratings out of 5, and manual suggestions will appear here.',
+      farmerIdLabel: 'Farmer ID',
+      ratingOutOfFive: 'Rating',
+      improvementsLabel: 'Places needing improvement',
+      suggestionsLabel: 'Suggestions',
+    },
   },
 
   te: {
@@ -615,6 +718,108 @@ export const UI_TRANSLATIONS = {
       editBtn: 'సవరించు',
       deleteBtn: 'తొలగించు',
       cropTags: ['వరి', 'మిర్చి', 'పత్తి', 'వేరుశనగ', 'మొక్కజొన్న', 'ఇతర'],
+    },
+
+    review: {
+      buttonLabel: 'సమీక్ష (Review)',
+      footerHint: 'అన్ని ఫీచర్లపై మీ అనుభవం మరియు సూచనలను పంచుకోండి',
+      modalTitle: 'యాప్ సమీక్ష (Review)',
+      modalSubtitle:
+        'మీరు ఏ రూపంలోనైనా సమీక్ష ఇవ్వవచ్చు — ఏ భాషలోనైనా మీ స్వంత మాటల్లో టైప్ చేయండి లేదా మాట్లాడి నమోదు చేయండి.',
+      closeAria: 'సమీక్ష ఫారం మూసివేయండి',
+      writeTab: 'సమీక్ష రాయండి',
+      pastTab: (count) => `సేవ్ చేసిన సమీక్షలు (${count})`,
+      featureSectionTitle: 'ప్రతి ఫీచర్‌తో మీ అనుభవం ఎలా ఉంది?',
+      featureSectionHint:
+        'Rythu Mitra లో మీరు వాడిన ఫీచర్ల గురించి మీరే స్వయంగా టైప్ చేయండి (లేదా మాట్లాడండి).',
+      features: [
+        {
+          id: 'language_region',
+          title: 'భాష ఎంపిక, ప్రాంత సూచన & స్థానిక పదాలు',
+          question:
+            'భాషను ఎంచుకోవడం, లొకేషన్ సూచన మరియు స్థానిక వ్యవసాయ పదాలతో మీ అనుభవం ఎలా ఉంది?',
+          placeholder: 'భాష మరియు ప్రాంతీయ పదాలతో మీ అనుభవాన్ని టైప్ చేయండి...',
+        },
+        {
+          id: 'farmer_auth',
+          title: 'రైతు ఐడీ, 4-అంకెల పిన్ & లాగిన్ భద్రత',
+          question:
+            'రైతు ఐడీ సృష్టించడం లేదా లాగిన్ అవ్వడం, 4-అంకెల పిన్ మరియు భద్రతా ప్రశ్నతో మీ అనుభవం ఎలా ఉంది?',
+          placeholder: 'రైతు ఐడీ మరియు పిన్ లాగిన్ అనుభవాన్ని టైప్ చేయండి...',
+        },
+        {
+          id: 'voice_input_draft',
+          title: 'వాయిస్ మాట్లాడటం, డ్రాఫ్ట్ సవరణ & టైపింగ్',
+          question:
+            'మైక్‌తో మాట్లాడటం, మాట్లాడిన టెక్స్ట్‌ను సరిచూసి సవరించడం లేదా ప్రశ్నలు టైప్ చేయడంతో మీ అనుభవం ఎలా ఉంది?',
+          placeholder: 'మాట్లాడటం, డ్రాఫ్ట్ సరిచూడటం లేదా టైపింగ్ అనుభవాన్ని టైప్ చేయండి...',
+        },
+        {
+          id: 'voice_output',
+          title: 'వాయిస్ ప్లేబ్యాక్ (వినండి / ఆడియో నాణ్యత)',
+          question:
+            'యాప్ చెప్పే సమాధానాలను వినడం (స్పష్టత, వేగం మరియు భాష ఉచ్చారణ) ఎలా అనిపించింది?',
+          placeholder: 'వాయిస్ వినడం గురించి మీ అనుభవాన్ని టైప్ చేయండి...',
+        },
+        {
+          id: 'agri_guidance',
+          title: 'పంట సలహాలు, పథకాలు, ప్రణాళిక & స్వంత ప్రశ్నలు',
+          question:
+            'పంట తెగులు నివారణ, నష్టపరిహారం, ప్రభుత్వ పథకాలు, తదుపరి పంట ప్రణాళిక మరియు స్వంత ప్రశ్నలతో మీ అనుభవం ఎలా ఉంది?',
+          placeholder: 'వ్యవసాయ సలహాలు మరియు స్వంత ప్రశ్నలతో మీ అనుభవాన్ని టైప్ చేయండి...',
+        },
+        {
+          id: 'history_notes',
+          title: 'పాత చరిత్ర (History) & నా పంట నోట్స్',
+          question:
+            'పాత సంభాషణలను చూడటం/కొనసాగించడం మరియు నోట్స్ సేవ్ చేయడం, మాట్లాడి లేదా టైప్ చేసి సవరించడంతో మీ అనుభవం ఎలా ఉంది?',
+          placeholder: 'చరిత్ర మరియు నోట్స్ ఫీచర్లపై మీ అనుభవాన్ని టైప్ చేయండి...',
+        },
+      ],
+      dictateBtn: 'మాట్లాడండి',
+      stopDictateBtn: 'ఆపండి',
+      listeningHint: 'వింటున్నాను...',
+      ratingSectionTitle: 'మొత్తం రేటింగ్ (5 లో)',
+      ratingQuestion: 'Rythu Mitra యాప్‌కు 5 లో మీ రేటింగ్ ఎంత ఇస్తారు?',
+      ratingValue: (score) => `${score} / 5`,
+      ratingLabels: {
+        1: 'బాలేదు',
+        2: 'పర్వాలేదు',
+        3: 'బాగుంది',
+        4: 'చాలా బాగుంది',
+        5: 'అద్భుతం',
+      },
+      improvementsTitle: 'మెరుగుపరచాల్సిన అంశాలు / ప్రదేశాలు',
+      improvementsQuestion:
+        'యాప్‌లో ఏ భాగాలు లేదా ఫీచర్లు మెరుగుపరచాలని మీరు భావిస్తున్నారు? దయచేసి స్వయంగా టైప్ చేయండి.',
+      improvementsPlaceholder:
+        'మెరుగుపరచాల్సిన స్క్రీన్లు, ఫీచర్లు లేదా దశలను స్వయంగా టైప్ చేయండి...',
+      suggestionsTitle: 'మీ సూచనలు',
+      suggestionsQuestion:
+        'Rythu Mitra కోసం మీ దగ్గర ఏవైనా సూచనలు లేదా కొత్త ఆలోచనలు ఉన్నాయా? దయచేసి స్వయంగా టైప్ చేయండి.',
+      suggestionsPlaceholder:
+        'మీ సూచనలు లేదా ఆలోచనలను ఇక్కడ స్వయంగా టైప్ చేయండి...',
+      manualOnlyNote:
+        'దయచేసి మీ అభిప్రాయాన్ని స్వయంగా మీ మాటల్లో టైప్ చేయండి (ఇవి సిద్ధం చేసిన ఆప్షన్లు కావు).',
+      validation: {
+        missingRating: 'సమర్పించే ముందు దయచేసి 5 నక్షత్రాలలో రేటింగ్ ఎంచుకోండి.',
+        missingFeedback:
+          'దయచేసి కనీసం ఒక ఫీచర్ అనుభవం, మెరుగుపరచాల్సిన అంశం లేదా సూచనను టైప్ చేయండి.',
+      },
+      submitBtn: 'సమీక్ష సమర్పించండి',
+      cancelBtn: 'రద్దు',
+      successTitle: 'మీ సమీక్షకు ధన్యవాదాలు!',
+      successDesc: 'మీ వివరమైన సమీక్ష మరియు సూచనలు భద్రపరచబడ్డాయి.',
+      writeAnotherBtn: 'మరో సమీక్ష రాయండి',
+      viewSavedBtn: 'సేవ్ చేసిన సమీక్షలు చూడండి',
+      doneBtn: 'మూసివేయండి',
+      emptyPastTitle: 'ఇంకా సమీక్షలు ఏమీ లేవు',
+      emptyPastDesc:
+        'మీరు సమర్పించిన సమీక్షలు, 5 లో రేటింగ్ మరియు సూచనలు ఇక్కడ కనిపిస్తాయి.',
+      farmerIdLabel: 'రైతు ఐడీ',
+      ratingOutOfFive: 'రేటింగ్',
+      improvementsLabel: 'మెరుగుపరచాల్సిన అంశాలు',
+      suggestionsLabel: 'సూచనలు',
     },
   },
 
@@ -922,6 +1127,108 @@ export const UI_TRANSLATIONS = {
       deleteBtn: 'நீக்கு',
       cropTags: ['நெல்', 'மிளகாய்', 'பருத்தி', 'வேர்க்கடலை', 'மக்காச்சோளம்', 'மற்றவை'],
     },
+
+    review: {
+      buttonLabel: 'மதிப்பாய்வு (Review)',
+      footerHint: 'அனைத்து வசதிகளின் அனுபவத்தையும் உங்கள் பரிந்துரைகளையும் பகிரவும்',
+      modalTitle: 'செயலி மதிப்பாய்வு (Review)',
+      modalSubtitle:
+        'நீங்கள் எந்த வடிவத்திலும் மதிப்பாய்வு செய்யலாம் — எந்த மொழியிலும் உங்கள் சொந்த வார்த்தைகளில் தட்டச்சு செய்யவும் அல்லது பேசி பதிவு செய்யவும்.',
+      closeAria: 'மதிப்பாய்வு படிவத்தை மூடு',
+      writeTab: 'மதிப்பாய்வு எழுது',
+      pastTab: (count) => `சேமித்த மதிப்பாய்வுகள் (${count})`,
+      featureSectionTitle: 'ஒவ்வொரு வசதியிலும் உங்கள் அனுபவம் எப்படி இருந்தது?',
+      featureSectionHint:
+        'Rythu Mitra-வில் நீங்கள் பயன்படுத்திய வசதிகளைப் பற்றி நீங்களே தட்டச்சு செய்யவும் (அல்லது பேசவும்).',
+      features: [
+        {
+          id: 'language_region',
+          title: 'மொழி தேர்வு, இருப்பிட பரிந்துரை & வட்டார சொற்கள்',
+          question:
+            'மொழியைத் தேர்ந்தெடுத்தல், இருப்பிடப் பரிந்துரை மற்றும் வட்டார வேளாண் சொற்களுடன் உங்கள் அனுபவம் எப்படி இருந்தது?',
+          placeholder: 'மொழி மற்றும் வட்டார சொற்கள் பற்றிய அனுபவத்தைத் தட்டச்சு செய்யவும்...',
+        },
+        {
+          id: 'farmer_auth',
+          title: 'உழவர் ஐடி, 4-இலக்க PIN & உள்நுழைவு பாதுகாப்பு',
+          question:
+            'உழவர் ஐடி உருவாக்குவது அல்லது உள்நுழைவது, 4-இலக்க PIN மற்றும் பாதுகாப்பு கேள்வியுடன் உங்கள் அனுபவம் எப்படி இருந்தது?',
+          placeholder: 'உழவர் ஐடி மற்றும் PIN உள்நுழைவு அனுபவத்தைத் தட்டச்சு செய்யவும்...',
+        },
+        {
+          id: 'voice_input_draft',
+          title: 'குரல் பதிவு, வரைவு சரிபார்ப்பு & தட்டச்சு',
+          question:
+            'மைக் மூலம் பேசுவது, பேசியதைச் சரிபார்த்து திருத்துவது அல்லது கேள்விகளைத் தட்டச்சு செய்வதில் உங்கள் அனுபவம் எப்படி இருந்தது?',
+          placeholder: 'பேசுவது, வரைவு திருத்தம் அல்லது தட்டச்சு அனுபவத்தைத் தட்டச்சு செய்யவும்...',
+        },
+        {
+          id: 'voice_output',
+          title: 'குரல் ஒலிபரப்பு (கேளுங்கள் / ஆடியோ தரம்)',
+          question:
+            'பதில்களைக் குரலாகக் கேட்பது (தெளிவு, வேகம் மற்றும் மொழி உச்சரிப்பு) எப்படி இருந்தது?',
+          placeholder: 'குரல் ஒலிபரப்பு பற்றிய உங்கள் அனுபவத்தைத் தட்டச்சு செய்யவும்...',
+        },
+        {
+          id: 'agri_guidance',
+          title: 'பயிர் ஆலோசனை, திட்டங்கள், திட்டமிடல் & தனிப்பயன் கேள்விகள்',
+          question:
+            'பயிர் நோய் பராமரிப்பு, இழப்பீடு, அரசுத் திட்டங்கள், அடுத்த பயிர் திட்டமிடல் மற்றும் தனிப்பயன் கேள்விகளுடன் உங்கள் அனுபவம் எப்படி இருந்தது?',
+          placeholder: 'வேளாண் ஆலோசனைகள் மற்றும் தனிப்பயன் கேள்விகள் பற்றிய அனுபவத்தைத் தட்டச்சு செய்யவும்...',
+        },
+        {
+          id: 'history_notes',
+          title: 'பழைய வரலாறு (History) & என் பயிர் குறிப்புகள் (Notes)',
+          question:
+            'பழைய உரையாடல்களைப் பார்ப்பது/தொடர்வது மற்றும் குறிப்புகளைச் சேமிப்பது, பேசி அல்லது தட்டச்சு செய்து திருத்துவது எப்படி இருந்தது?',
+          placeholder: 'வரலாறு மற்றும் குறிப்புகள் பற்றிய உங்கள் அனுபவத்தைத் தட்டச்சு செய்யவும்...',
+        },
+      ],
+      dictateBtn: 'பேசு',
+      stopDictateBtn: 'நிறுத்து',
+      listeningHint: 'கேட்கிறது...',
+      ratingSectionTitle: 'ஒட்டுமொத்த மதிப்பீடு (5-க்கு)',
+      ratingQuestion: 'Rythu Mitra செயலிக்கு 5-க்கு எத்தனை மதிப்பெண் தருவீர்கள்?',
+      ratingValue: (score) => `${score} / 5`,
+      ratingLabels: {
+        1: 'மோசம்',
+        2: 'பரவாயில்லை',
+        3: 'நன்று',
+        4: 'மிக நன்று',
+        5: 'அருமை',
+      },
+      improvementsTitle: 'மேம்படுத்த வேண்டிய இடங்கள்',
+      improvementsQuestion:
+        'செயலியில் எந்த இடங்கள் அல்லது பகுதிகள் மேம்படுத்தப்பட வேண்டும்? தயவுசெய்து நீங்களே தட்டச்சு செய்யவும்.',
+      improvementsPlaceholder:
+        'மேம்படுத்த வேண்டிய திரைகள், வசதிகள் அல்லது படிகளை நீங்களே தட்டச்சு செய்யவும்...',
+      suggestionsTitle: 'உங்கள் பரிந்துரைகள்',
+      suggestionsQuestion:
+        'Rythu Mitra-விற்கு ஏதேனும் பரிந்துரைகள் அல்லது புதிய யோசனைகள் உள்ளதா? தயவுசெய்து நீங்களே தட்டச்சு செய்யவும்.',
+      suggestionsPlaceholder:
+        'உங்கள் பரிந்துரைகள் அல்லது யோசனைகளை இங்கே நீங்களே தட்டச்சு செய்யவும்...',
+      manualOnlyNote:
+        'தயவுசெய்து உங்கள் கருத்துக்களை உங்கள் சொந்த வார்த்தைகளில் தட்டச்சு செய்யவும் (முன்-அமைக்கப்பட்ட விருப்பங்கள் அல்ல).',
+      validation: {
+        missingRating: 'சமர்ப்பிக்கும் முன் 5 நட்சத்திரங்களில் ஒரு மதிப்பீட்டைத் தேர்ந்தெடுக்கவும்.',
+        missingFeedback:
+          'குறைந்தது ஒரு வசதி அனுபவம், மேம்படுத்த வேண்டிய இடம் அல்லது பரிந்துரையைத் தட்டச்சு செய்யவும்.',
+      },
+      submitBtn: 'மதிப்பாய்வை சமர்ப்பி',
+      cancelBtn: 'ரத்து',
+      successTitle: 'உங்கள் மதிப்பாய்விற்கு நன்றி!',
+      successDesc: 'உங்கள் விரிவான மதிப்பாய்வும் பரிந்துரைகளும் சேமிக்கப்பட்டன.',
+      writeAnotherBtn: 'மற்றொரு மதிப்பாய்வு எழுது',
+      viewSavedBtn: 'சேமித்த மதிப்பாய்வுகளைப் பார்',
+      doneBtn: 'மூடு',
+      emptyPastTitle: 'இதுவரை மதிப்பாய்வுகள் எதுவும் இல்லை',
+      emptyPastDesc:
+        'நீங்கள் சமர்ப்பித்த மதிப்பாய்வுகள், 5-க்கு மதிப்பீடுகள் மற்றும் பரிந்துரைகள் இங்கே தோன்றும்.',
+      farmerIdLabel: 'உழவர் ஐடி',
+      ratingOutOfFive: 'மதிப்பீடு',
+      improvementsLabel: 'மேம்படுத்த வேண்டிய இடங்கள்',
+      suggestionsLabel: 'பரிந்துரைகள்',
+    },
   },
 
   kn: {
@@ -1228,6 +1535,108 @@ export const UI_TRANSLATIONS = {
       deleteBtn: 'ಅಳಿಸಿ',
       cropTags: ['ಭತ್ತ', 'ಮೆಣಸಿನಕಾಯಿ', 'ಹತ್ತಿ', 'ಶೇಂಗಾ', 'ಮೆಕ್ಕೆಜೋಳ', 'ಇತರ'],
     },
+
+    review: {
+      buttonLabel: 'ವಿಮರ್ಶೆ (Review)',
+      footerHint: 'ಎಲ್ಲಾ ವೈಶಿಷ್ಟ್ಯಗಳ ಅನುಭವ ಮತ್ತು ಸಲಹೆಗಳನ್ನು ಹಂಚಿಕೊಳ್ಳಿ',
+      modalTitle: 'ಅಪ್ಲಿಕೇಶನ್ ವಿಮರ್ಶೆ (Review)',
+      modalSubtitle:
+        'ನೀವು ಎಲ್ಲಾ ರೂಪಗಳಲ್ಲಿಯೂ ವಿಮರ್ಶೆ ನೀಡಬಹುದು — ಯಾವುದೇ ಭಾಷೆಯಲ್ಲಿ ನಿಮ್ಮ ಸ್ವಂತ ಮಾತುಗಳಲ್ಲಿ ಟೈಪ್ ಮಾಡಿ ಅಥವಾ ಮಾತನಾಡಿ ದಾಖಲಿಸಿ.',
+      closeAria: 'ವಿಮರ್ಶೆ ಫಾರ್ಮ್ ಮುಚ್ಚಿ',
+      writeTab: 'ವಿಮರ್ಶೆ ಬರೆಯಿರಿ',
+      pastTab: (count) => `ಉಳಿಸಿದ ವಿಮರ್ಶೆಗಳು (${count})`,
+      featureSectionTitle: 'ಪ್ರತಿ ವೈಶಿಷ್ಟ್ಯದೊಂದಿಗೆ ನಿಮ್ಮ ಅನುಭವ ಹೇಗಿತ್ತು?',
+      featureSectionHint:
+        'Rythu Mitra ನಲ್ಲಿ ನೀವು ಬಳಸಿದ ವೈಶಿಷ್ಟ್ಯಗಳ ಬಗ್ಗೆ ನೀವೇ ಸ್ವತಃ ಟೈಪ್ ಮಾಡಿ (ಅಥವಾ ಮಾತನಾಡಿ).',
+      features: [
+        {
+          id: 'language_region',
+          title: 'ಭಾಷೆ ಆಯ್ಕೆ, ಸ್ಥಳ ಸಲಹೆ & ಪ್ರಾದೇಶಿಕ ಪದಗಳು',
+          question:
+            'ಭಾಷೆಯನ್ನು ಆಯ್ಕೆ ಮಾಡುವುದು, ಸ್ಥಳದ ಸಲಹೆ ಮತ್ತು ಪ್ರಾದೇಶಿಕ ಕೃಷಿ ಪದಗಳೊಂದಿಗೆ ನಿಮ್ಮ ಅನುಭವ ಹೇಗಿತ್ತು?',
+          placeholder: 'ಭಾಷೆ ಮತ್ತು ಪ್ರಾದೇಶಿಕ ಪದಗಳ ಕುರಿತು ನಿಮ್ಮ ಅನುಭವವನ್ನು ಟೈಪ್ ಮಾಡಿ...',
+        },
+        {
+          id: 'farmer_auth',
+          title: 'ರೈತ ಐಡಿ, 4-ಅಂಕಿಯ ಪಿನ್ & ಲಾಗಿನ್ ಭದ್ರತೆ',
+          question:
+            'ರೈತ ಐಡಿ ರಚಿಸುವುದು ಅಥವಾ ಲಾಗಿನ್ ಆಗುವುದು, 4-ಅಂಕಿಯ ಪಿನ್ ಮತ್ತು ಭದ್ರತಾ ಪ್ರಶ್ನೆಯೊಂದಿಗೆ ನಿಮ್ಮ ಅನುಭವ ಹೇಗಿತ್ತು?',
+          placeholder: 'ರೈತ ಐಡಿ ಮತ್ತು ಪಿನ್ ಲಾಗಿನ್ ಅನುಭವವನ್ನು ಟೈಪ್ ಮಾಡಿ...',
+        },
+        {
+          id: 'voice_input_draft',
+          title: 'ಧ್ವನಿ ಮಾತನಾಡುವುದು, ಕರಡು ತಿದ್ದುಪಡಿ & ಟೈಪಿಂಗ್',
+          question:
+            'ಮೈಕ್‌ನಲ್ಲಿ ಮಾತನಾಡುವುದು, ಮಾತನಾಡಿದ ಪಠ್ಯವನ್ನು ಪರಿಶೀಲಿಸಿ ತಿದ್ದುವುದು ಅಥವಾ ಪ್ರಶ್ನೆಗಳನ್ನು ಟೈಪ್ ಮಾಡುವುದರಲ್ಲಿ ನಿಮ್ಮ ಅನುಭವ ಹೇಗಿತ್ತು?',
+          placeholder: 'ಮಾತನಾಡುವುದು, ಕರಡು ತಿದ್ದುಪಡಿ ಅಥವಾ ಟೈಪಿಂಗ್ ಅನುಭವವನ್ನು ಟೈಪ್ ಮಾಡಿ...',
+        },
+        {
+          id: 'voice_output',
+          title: 'ಧ್ವನಿ ಪ್ಲೇಬ್ಯಾಕ್ (ಕೇಳಿ / ಆಡಿಯೋ ಗುಣಮಟ್ಟ)',
+          question:
+            'ಉತ್ತರಗಳನ್ನು ಧ್ವನಿಯಲ್ಲಿ ಕೇಳುವುದು (ಸ್ಪಷ್ಟತೆ, ವೇಗ ಮತ್ತು ಭಾಷಾ ಉಚ್ಚಾರಣೆ) ಹೇಗೆ ಅನಿಸಿತು?',
+          placeholder: 'ಧ್ವನಿ ಪ್ಲೇಬ್ಯಾಕ್ ಕುರಿತು ನಿಮ್ಮ ಅನುಭವವನ್ನು ಟೈಪ್ ಮಾಡಿ...',
+        },
+        {
+          id: 'agri_guidance',
+          title: 'ಬೆಳೆ ಸಲಹೆ, ಯೋಜನೆಗಳು, ಯೋಜನಾ ಮಾರ್ಗದರ್ಶನ & ಸ್ವಂತ ಪ್ರಶ್ನೆಗಳು',
+          question:
+            'ಬೆಳೆ ರೋಗ ಆರೈಕೆ, ಪರಿಹಾರ, ಸರ್ಕಾರಿ ಯೋಜನೆಗಳು, ಮುಂದಿನ ಬೆಳೆ ಯೋಜನೆ ಮತ್ತು ಸ್ವಂತ ಪ್ರಶ್ನೆಗಳೊಂದಿಗೆ ನಿಮ್ಮ ಅನುಭವ ಹೇಗಿತ್ತು?',
+          placeholder: 'ಕೃಷಿ ಸಲಹೆಗಳು ಮತ್ತು ಸ್ವಂತ ಪ್ರಶ್ನೆಗಳ ಕುರಿತು ಅನುಭವವನ್ನು ಟೈಪ್ ಮಾಡಿ...',
+        },
+        {
+          id: 'history_notes',
+          title: 'ಹಳೆಯ ಇತಿಹಾಸ (History) & ನನ್ನ ಬೆಳೆ ಟಿಪ್ಪಣಿಗಳು (Notes)',
+          question:
+            'ಹಳೆಯ ಸಂಭಾಷಣೆಗಳನ್ನು ನೋಡುವುದು/ಮುಂದುವರಿಸುವುದು ಮತ್ತು ಟಿಪ್ಪಣಿಗಳನ್ನು ಉಳಿಸುವುದು, ಮಾತನಾಡಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ ತಿದ್ದುವುದು ಹೇಗಿತ್ತು?',
+          placeholder: 'ಇತಿಹಾಸ ಮತ್ತು ಟಿಪ್ಪಣಿಗಳ ಕುರಿತು ನಿಮ್ಮ ಅನುಭವವನ್ನು ಟೈಪ್ ಮಾಡಿ...',
+        },
+      ],
+      dictateBtn: 'ಮಾತನಾಡಿ',
+      stopDictateBtn: 'ನಿಲ್ಲಿಸಿ',
+      listeningHint: 'ಕೇಳಿಸುತ್ತಿದ್ದೇನೆ...',
+      ratingSectionTitle: 'ಒಟ್ಟು ರೇಟಿಂಗ್ (5 ರಲ್ಲಿ)',
+      ratingQuestion: 'Rythu Mitra ಅಪ್ಲಿಕೇಶನ್‌ಗೆ 5 ರಲ್ಲಿ ಎಷ್ಟು ರೇಟಿಂಗ್ ನೀಡುತ್ತೀರಿ?',
+      ratingValue: (score) => `${score} / 5`,
+      ratingLabels: {
+        1: 'ಕಳಪೆ',
+        2: 'ಸಾಧಾರಣ',
+        3: 'ಚೆನ್ನಾಗಿದೆ',
+        4: 'ತುಂಬಾ ಚೆನ್ನಾಗಿದೆ',
+        5: 'ಅತ್ಯುತ್ತಮ',
+      },
+      improvementsTitle: 'ಸುಧಾರಿಸಬೇಕಾದ ಸ್ಥಳಗಳು / ಅಂಶಗಳು',
+      improvementsQuestion:
+        'ಅಪ್ಲಿಕೇಶನ್‌ನಲ್ಲಿ ಯಾವ ಭಾಗಗಳು ಅಥವಾ ಸ್ಥಳಗಳು ಸುಧಾರಿಸಬೇಕೆಂದು ನೀವು ಭಾವಿಸುತ್ತೀರಿ? ದಯವಿಟ್ಟು ನೀವೇ ಟೈಪ್ ಮಾಡಿ.',
+      improvementsPlaceholder:
+        'ಸುಧಾರಿಸಬೇಕಾದ ಪರದೆಗಳು, ವೈಶಿಷ್ಟ್ಯಗಳು ಅಥವಾ ಹಂತಗಳನ್ನು ನೀವೇ ಟೈಪ್ ಮಾಡಿ...',
+      suggestionsTitle: 'ನಿಮ್ಮ ಸಲಹೆಗಳು',
+      suggestionsQuestion:
+        'Rythu Mitra ಗಾಗಿ ನಿಮಗೆ ಯಾವುದೇ ಸಲಹೆಗಳು ಅಥವಾ ಹೊಸ ಆಲೋಚನೆಗಳಿವೆಯೇ? ದಯವಿಟ್ಟು ನೀವೇ ಟೈಪ್ ಮಾಡಿ.',
+      suggestionsPlaceholder:
+        'ನಿಮ್ಮ ಸಲಹೆಗಳು ಅಥವಾ ಆಲೋಚನೆಗಳನ್ನು ಇಲ್ಲಿ ನೀವೇ ಟೈಪ್ ಮಾಡಿ...',
+      manualOnlyNote:
+        'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಪ್ರಾಮಾಣಿಕ ಅಭಿಪ್ರಾಯವನ್ನು ನಿಮ್ಮ ಸ್ವಂತ ಮಾತುಗಳಲ್ಲಿ ಟೈಪ್ ಮಾಡಿ (ಇವು ಆಯ್ಕೆಗಳಲ್ಲ).',
+      validation: {
+        missingRating: 'ಸಲ್ಲಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು 5 ನಕ್ಷತ್ರಗಳಲ್ಲಿ ರೇಟಿಂಗ್ ಆಯ್ಕೆಮಾಡಿ.',
+        missingFeedback:
+          'ದಯವಿಟ್ಟು ಕನಿಷ್ಠ ಒಂದು ವೈಶಿಷ್ಟ್ಯದ ಅನುಭವ, ಸುಧಾರಿಸಬೇಕಾದ ಅಂಶ ಅಥವಾ ಸಲಹೆಯನ್ನು ಟೈಪ್ ಮಾಡಿ.',
+      },
+      submitBtn: 'ವಿಮರ್ಶೆ ಸಲ್ಲಿಸಿ',
+      cancelBtn: 'ರದ್ದು',
+      successTitle: 'ನಿಮ್ಮ ವಿಮರ್ಶೆಗೆ ಧನ್ಯವಾದಗಳು!',
+      successDesc: 'ನಿಮ್ಮ ವಿವರವಾದ ವಿಮರ್ಶೆ ಮತ್ತು ಸಲಹೆಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ.',
+      writeAnotherBtn: 'ಇನ್ನೊಂದು ವಿಮರ್ಶೆ ಬರೆಯಿರಿ',
+      viewSavedBtn: 'ಉಳಿಸಿದ ವಿಮರ್ಶೆಗಳನ್ನು ನೋಡಿ',
+      doneBtn: 'ಮುಚ್ಚಿ',
+      emptyPastTitle: 'ಇನ್ನೂ ಯಾವುದೇ ವಿಮರ್ಶೆಗಳಿಲ್ಲ',
+      emptyPastDesc:
+        'ನೀವು ಸಲ್ಲಿಸಿದ ವಿಮರ್ಶೆಗಳು, 5 ರಲ್ಲಿ ರೇಟಿಂಗ್ ಮತ್ತು ಸಲಹೆಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.',
+      farmerIdLabel: 'ರೈತ ಐಡಿ',
+      ratingOutOfFive: 'ರೇಟಿಂಗ್',
+      improvementsLabel: 'ಸುಧಾರಿಸಬೇಕಾದ ಅಂಶಗಳು',
+      suggestionsLabel: 'ಸಲಹೆಗಳು',
+    },
   },
 
   ml: {
@@ -1533,6 +1942,108 @@ export const UI_TRANSLATIONS = {
       editBtn: 'തിരുത്തുക',
       deleteBtn: 'കളയുക',
       cropTags: ['നെല്ല്', 'മുളക്', 'പരുത്തി', 'നിലക്കടല', 'ചോളം', 'മറ്റുള്ളവ'],
+    },
+
+    review: {
+      buttonLabel: 'അവലോകനം (Review)',
+      footerHint: 'എല്ലാ ഫീച്ചറുകളെക്കുറിച്ചുമുള്ള അനുഭവവും നിർദ്ദേശങ്ങളും പങ്കിടുക',
+      modalTitle: 'ആപ്പ് അവലോകനം (Review)',
+      modalSubtitle:
+        'ഏത് രൂപത്തിലും നിങ്ങൾക്ക് അവലോകനം നൽകാം — ഏത് ഭാഷയിലും സ്വന്തമായി ടൈപ്പ് ചെയ്യുക അല്ലെങ്കിൽ സംസാരിച്ച് രേഖപ്പെടുത്തുക.',
+      closeAria: 'അവലോകന ഫോം അടയ്ക്കുക',
+      writeTab: 'അവലോകനം എഴുതുക',
+      pastTab: (count) => `സേവ് ചെയ്ത അവലോകനങ്ങൾ (${count})`,
+      featureSectionTitle: 'ഓരോ ഫീച്ചറിലുമുള്ള നിങ്ങളുടെ അനുഭവം എങ്ങനെയായിരുന്നു?',
+      featureSectionHint:
+        'Rythu Mitra-യിൽ നിങ്ങൾ ഉപയോഗിച്ച ഫീച്ചറുകളെക്കുറിച്ച് സ്വയം ടൈപ്പ് ചെയ്യുക (അല്ലെങ്കിൽ സംസാരിക്കുക).',
+      features: [
+        {
+          id: 'language_region',
+          title: 'ഭാഷ തിരഞ്ഞെടുക്കൽ, ലൊക്കേഷൻ നിർദ്ദേശം & പ്രാദേശിക പദങ്ങൾ',
+          question:
+            'ഭാഷ തിരഞ്ഞെടുക്കുന്നതിലും ലൊക്കേഷൻ നിർദ്ദേശത്തിലും പ്രാദേശിക കാർഷിക പദങ്ങളിലുമുള്ള നിങ്ങളുടെ അനുഭവം എങ്ങനെയായിരുന്നു?',
+          placeholder: 'ഭാഷയും പ്രാദേശിക പദങ്ങളും സംബന്ധിച്ച അനുഭവം ടൈപ്പ് ചെയ്യുക...',
+        },
+        {
+          id: 'farmer_auth',
+          title: 'കർഷക ഐഡി, 4-അക്ക PIN & ലോഗിൻ സുരക്ഷ',
+          question:
+            'കർഷക ഐഡി ഉണ്ടാക്കുന്നതിലും ലോഗിൻ ചെയ്യുന്നതിലും 4-അക്ക PIN, സുരക്ഷാ ചോദ്യം എന്നിവയിലുമുള്ള അനുഭവം എങ്ങനെയായിരുന്നു?',
+          placeholder: 'കർഷക ഐഡിയും PIN ലോഗിനും സംബന്ധിച്ച അനുഭവം ടൈപ്പ് ചെയ്യുക...',
+        },
+        {
+          id: 'voice_input_draft',
+          title: 'ശബ്ദത്തിലൂടെ സംസാരിക്കൽ, ഡ്രാഫ്റ്റ് തിരുത്തൽ & ടൈപ്പിംഗ്',
+          question:
+            'മൈക്കിലൂടെ സംസാരിക്കുന്നതിലും പറഞ്ഞത് പരിശോധിച്ച് തിരുത്തുന്നതിലും ചോദ്യങ്ങൾ ടൈപ്പ് ചെയ്യുന്നതിലുമുള്ള അനുഭവം എങ്ങനെയായിരുന്നു?',
+          placeholder: 'സംസാരിക്കൽ, ഡ്രാഫ്റ്റ് തിരുത്തൽ, ടൈപ്പിംഗ് അനുഭവം ടൈപ്പ് ചെയ്യുക...',
+        },
+        {
+          id: 'voice_output',
+          title: 'ശബ്ദ പ്ലേബാക്ക് (കേൾക്കുക / ഓഡിയോ ഗുണമേന്മ)',
+          question:
+            'മറുപടികൾ ശബ്ദമായി കേൾക്കുന്നത് (വ്യക്തത, വേഗത, ഭാഷാ ഉച്ചാരണം) എങ്ങനെയുണ്ടായിരുന്നു?',
+          placeholder: 'ശബ്ദ പ്ലേബാക്കിനെക്കുറിച്ചുള്ള അനുഭവം ടൈപ്പ് ചെയ്യുക...',
+        },
+        {
+          id: 'agri_guidance',
+          title: 'കൃഷി ഉപദേശങ്ങൾ, പദ്ധതികൾ, പ്ലാനിംഗ് & സ്വന്തം ചോദ്യങ്ങൾ',
+          question:
+            'വിള രോഗ പരിചരണം, നഷ്ടപരിഹാരം, സർക്കാർ പദ്ധതികൾ, അടുത്ത വിള പ്ലാനിംഗ്, സ്വന്തം ചോദ്യങ്ങൾ എന്നിവയിലെ അനുഭവം എങ്ങനെയായിരുന്നു?',
+          placeholder: 'കൃഷി ഉപദേശങ്ങളും സ്വന്തം ചോദ്യങ്ങളും സംബന്ധിച്ച അനുഭവം ടൈപ്പ് ചെയ്യുക...',
+        },
+        {
+          id: 'history_notes',
+          title: 'പഴയ ചരിത്രം (History) & എന്റെ കൃഷി കുറിപ്പുകൾ (Notes)',
+          question:
+            'പഴയ സംഭാഷണങ്ങൾ കാണാനും തുടരാനും കുറിപ്പുകൾ സേവ് ചെയ്യാനും സംസാരിച്ചോ ടൈപ്പ് ചെയ്തോ തിരുത്താനുമുള്ള അനുഭവം എങ്ങനെയായിരുന്നു?',
+          placeholder: 'ചരിത്രവും കുറിപ്പുകളും സംബന്ധിച്ച അനുഭവം ടൈപ്പ് ചെയ്യുക...',
+        },
+      ],
+      dictateBtn: 'സംസാരിക്കുക',
+      stopDictateBtn: 'നിർത്തുക',
+      listeningHint: 'കേൾക്കുന്നു...',
+      ratingSectionTitle: 'മൊത്തത്തിലുള്ള റേറ്റിംഗ് (5-ൽ)',
+      ratingQuestion: 'Rythu Mitra ആപ്പിന് 5-ൽ എത്ര റേറ്റിംഗ് നൽകും?',
+      ratingValue: (score) => `${score} / 5`,
+      ratingLabels: {
+        1: 'മോശം',
+        2: 'തരക്കേടില്ല',
+        3: 'നല്ലത്',
+        4: 'വളരെ നല്ലത്',
+        5: 'മികച്ചത്',
+      },
+      improvementsTitle: 'മെച്ചപ്പെടുത്തേണ്ട സ്ഥലങ്ങൾ / ഭാഗങ്ങൾ',
+      improvementsQuestion:
+        'ആപ്പിലെ ഏതൊക്കെ ഭാഗങ്ങളോ ഫീച്ചറുകളോ മെച്ചപ്പെടുത്തേണ്ടതുണ്ട്? ദയവായി സ്വയം ടൈപ്പ് ചെയ്യുക.',
+      improvementsPlaceholder:
+        'മെച്ചപ്പെടുത്തേണ്ട സ്ക്രീനുകളോ ഫീച്ചറുകളോ ഘട്ടങ്ങളോ സ്വയം ടൈപ്പ് ചെയ്യുക...',
+      suggestionsTitle: 'നിങ്ങളുടെ നിർദ്ദേശങ്ങൾ',
+      suggestionsQuestion:
+        'Rythu Mitra-യ്ക്കായി നിങ്ങൾക്ക് എന്തെങ്കിലും നിർദ്ദേശങ്ങളോ പുതിയ ആശയങ്ങളോ ഉണ്ടോ? ദയവായി സ്വയം ടൈപ്പ് ചെയ്യുക.',
+      suggestionsPlaceholder:
+        'നിങ്ങളുടെ നിർദ്ദേശങ്ങളോ ആശയങ്ങളോ ഇവിടെ സ്വയം ടൈപ്പ് ചെയ്യുക...',
+      manualOnlyNote:
+        'ദയവായി നിങ്ങളുടെ അഭിപ്രായം സ്വന്തം വാക്കുകളിൽ ടൈപ്പ് ചെയ്യുക (ഇവ മുൻകൂട്ടി തയ്യാറാക്കിയ ഓപ്ഷനുകളല്ല).',
+      validation: {
+        missingRating: 'സമർപ്പിക്കുന്നതിന് മുമ്പ് ദയവായി 5 നക്ഷത്രങ്ങളിൽ ഒരു റേറ്റിംഗ് തിരഞ്ഞെടുക്കുക.',
+        missingFeedback:
+          'ദയവായി കുറഞ്ഞത് ഒരു ഫീച്ചർ അനുഭവമോ മെച്ചപ്പെടുത്തേണ്ട ഭാഗമോ നിർദ്ദേശമോ ടൈപ്പ് ചെയ്യുക.',
+      },
+      submitBtn: 'അവലോകനം സമർപ്പിക്കുക',
+      cancelBtn: 'റദ്ദാക്കുക',
+      successTitle: 'നിങ്ങളുടെ അവലോകനത്തിന് നന്ദി!',
+      successDesc: 'നിങ്ങളുടെ വിശദമായ അവലോകനവും നിർദ്ദേശങ്ങളും സേവ് ചെയ്തിട്ടുണ്ട്.',
+      writeAnotherBtn: 'മറ്റൊരു അവലോകനം എഴുതുക',
+      viewSavedBtn: 'സേവ് ചെയ്ത അവലോകനങ്ങൾ കാണുക',
+      doneBtn: 'അടയ്ക്കുക',
+      emptyPastTitle: 'ഇതുവരെ അവലോകനങ്ങൾ ഒന്നുമില്ല',
+      emptyPastDesc:
+        'നിങ്ങൾ സമർപ്പിച്ച അവലോകനങ്ങൾ, 5-ൽ റേറ്റിംഗ്, നിർദ്ദേശങ്ങൾ എന്നിവ ഇവിടെ കാണാം.',
+      farmerIdLabel: 'കർഷക ഐഡി',
+      ratingOutOfFive: 'റേറ്റിംഗ്',
+      improvementsLabel: 'മെച്ചപ്പെടുത്തേണ്ട ഭാഗങ്ങൾ',
+      suggestionsLabel: 'നിർദ്ദേശങ്ങൾ',
     },
   },
 };

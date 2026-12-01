@@ -2513,3 +2513,68 @@ test('29. English appName, standard language options, new logo, and logged-in la
   assert.match(headerSource, /languageSwitchGuard/);
   assert.match(headerSource, /languageLockLogoutBtn/);
 });
+
+test('30. Bottom Review button, 5-language feature questions, 1-5 rating, and manual-only improvement/suggestion inputs', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { UI_TRANSLATIONS } = await import('../src/services/i18n/translations.js');
+  const { loadReviews, saveReview } = await import('../src/utils/storage.js');
+
+  globalThis.localStorage.clear();
+
+  for (const lang of ['en', 'te', 'ta', 'kn', 'ml']) {
+    const rev = UI_TRANSLATIONS[lang].review;
+    assert.ok(rev, `${lang} must define review translations`);
+    assert.match(rev.buttonLabel, /Review/);
+    assert.equal(Array.isArray(rev.features), true);
+    assert.equal(rev.features.length, 6, `${lang} must cover all 6 app feature groups`);
+    for (const feat of rev.features) {
+      assert.ok(feat.id && feat.title && feat.question && feat.placeholder);
+    }
+    for (const score of [1, 2, 3, 4, 5]) {
+      assert.ok(rev.ratingLabels[score], `${lang} must provide rating label for ${score}`);
+    }
+    assert.equal(typeof rev.ratingValue, 'function');
+    assert.equal(rev.ratingValue(4), '4 / 5');
+    assert.ok(rev.improvementsQuestion.length > 0);
+    assert.ok(rev.suggestionsQuestion.length > 0);
+    assert.ok(rev.manualOnlyNote.length > 0);
+  }
+
+  // Rejects missing/zero rating
+  assert.equal(saveReview({ rating: 0, suggestions: 'Test' }), null);
+
+  const saved = saveReview({
+    farmerId: '48291',
+    languageId: 'te',
+    screenContext: 'speak',
+    featureFeedback: {
+      language_region: 'తెలుగు చాలా బాగుంది',
+      voice_output: 'స్వరం స్పష్టంగా ఉంది',
+    },
+    rating: 5,
+    improvements: 'Add dark mode option',
+    suggestions: 'Include weather alerts for mandal level',
+  });
+  assert.ok(saved);
+  assert.equal(saved.rating, 5);
+  assert.equal(saved.languageId, 'te');
+  assert.equal(saved.featureFeedback.language_region, 'తెలుగు చాలా బాగుంది');
+  assert.equal(saved.improvements, 'Add dark mode option');
+  assert.equal(saved.suggestions, 'Include weather alerts for mandal level');
+
+  const stored = loadReviews();
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].id, saved.id);
+
+  const root = process.cwd();
+  const appSource = fs.readFileSync(path.join(root, 'src/App.jsx'), 'utf8');
+  assert.match(appSource, /<ReviewModal/);
+  assert.match(appSource, /reviewFooter/);
+  assert.match(appSource, /t\.review\.buttonLabel/);
+
+  const modalSource = fs.readFileSync(path.join(root, 'src/components/ReviewModal.jsx'), 'utf8');
+  assert.match(modalSource, /id="review-improvements-input"/);
+  assert.match(modalSource, /id="review-suggestions-input"/);
+  assert.match(modalSource, /\[1, 2, 3, 4, 5\]\.map/);
+});

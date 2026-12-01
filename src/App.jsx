@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, FlaskConical, Loader2, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle2, FlaskConical, Loader2, MessageSquareHeart, ShieldCheck, X } from 'lucide-react';
 import { FarmerSetupScreen } from './components/FarmerSetupScreen';
 import { Header } from './components/Header';
 import { HistoryView } from './components/HistoryView';
 import { ModeNavigation } from './components/ModeNavigation';
 import { NotesView } from './components/NotesView';
+import { ReviewModal } from './components/ReviewModal';
 import { RythuMitraLogo } from './components/RythuMitraLogo';
 import { VoiceAssistantView } from './components/VoiceAssistantView';
 import { VoiceTestingView } from './components/VoiceTestingView';
@@ -47,7 +48,9 @@ import { getTranslations } from './services/i18n/translations';
 import {
   formatConversationForNote,
   getSavedActiveConversationId,
+  loadReviews,
   normalizeConversationRecord,
+  saveReview,
   setSavedActiveConversationId,
 } from './utils/storage';
 
@@ -99,6 +102,8 @@ export function App() {
   const [activeConversationId, setActiveConversationId] = useState('');
   const [historyItems, setHistoryItems] = useState([]);
   const [notes, setNotes] = useState([]);
+  const [reviews, setReviews] = useState(() => loadReviews());
+  const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const responseTimerRef = useRef(null);
@@ -1114,6 +1119,59 @@ export function App() {
     setShowVoiceTest(false);
   }, []);
 
+  const openReviewModal = useCallback(() => {
+    stopListening();
+    stopSpeaking();
+    setIsReviewOpen(true);
+  }, [stopListening, stopSpeaking]);
+
+  const handleSubmitReview = useCallback((reviewPayload) => {
+    const saved = saveReview(reviewPayload);
+    if (saved) {
+      setReviews((prev) => [saved, ...prev]);
+    }
+    return saved;
+  }, []);
+
+  const reviewFooter = (
+    <footer
+      className={`border-t border-[#D7E8DA] bg-white/90 px-4 py-4 sm:px-6 ${
+        import.meta.env.DEV ? 'pb-16 sm:pb-4 sm:pr-44' : ''
+      }`}
+    >
+      <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-2.5 text-center sm:flex-row sm:text-left">
+        <p className="text-xs font-medium text-[#4B6855] sm:text-sm">
+          {t.review.footerHint}
+        </p>
+        <button
+          type="button"
+          onClick={openReviewModal}
+          className="inline-flex min-h-[42px] items-center gap-2 rounded-full border border-[#1B7A3E] bg-[#E8F5EC] px-5 py-2 text-sm font-extrabold text-[#145E2F] shadow-xs transition hover:bg-[#1B7A3E] hover:text-white active:scale-[0.98]"
+        >
+          <MessageSquareHeart className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{t.review.buttonLabel}</span>
+          {reviews.length > 0 && (
+            <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-white px-1.5 py-0.5 text-xs font-bold text-[#1B7A3E]">
+              {reviews.length}
+            </span>
+          )}
+        </button>
+      </div>
+    </footer>
+  );
+
+  const reviewModal = (
+    <ReviewModal
+      isOpen={isReviewOpen}
+      languageId={languageId}
+      farmerId={farmer?.id || ''}
+      screenContext={setupStep === 'ready' ? activeTab : `setup:${setupStep}`}
+      reviews={reviews}
+      onSubmitReview={handleSubmitReview}
+      onClose={() => setIsReviewOpen(false)}
+    />
+  );
+
   const devVoiceTestPill = import.meta.env.DEV ? (
     <button
       type="button"
@@ -1143,34 +1201,38 @@ export function App() {
 
   if (setupStep !== 'ready') {
     return (
-      <>
-        <FarmerSetupScreen
-          languageId={languageId}
-          farmer={farmer}
-          step={setupStep}
-          isBusy={isSetupBusy}
-          error={setupError}
-          reassignedFromId={reassignedFromId}
-          pendingLoginNotice={pendingLoginNotice}
-          languageSwitchGuard={languageSwitchGuard}
-          onDismissLanguageGuard={() => setLanguageSwitchGuard(null)}
-          onLogout={handleSwitchFarmer}
-          onSelectLanguage={handleSelectLanguage}
-          onRequestLocationSuggestion={handleRequestLocationSuggestion}
-          isLocating={isLocating}
-          locationSuggestion={locationSuggestion}
-          locationPermission={locationPermission}
-          onAcceptSuggestedLanguage={handleAcceptSuggestedLanguage}
-          onDismissSuggestion={handleDismissSuggestion}
-          onRegisterRandom={handleRegisterRandom}
-          onRegisterCustom={handleRegisterCustom}
-          onLookupExisting={handleLookupExisting}
-          onLookupExistingStep1={handleLookupExistingStep1}
-          onResetPin={handleResetPin}
-          onSelectRegion={handleSelectRegion}
-        />
+      <div className="flex min-h-dvh flex-col bg-[#F4F9F4]">
+        <div className="flex-1">
+          <FarmerSetupScreen
+            languageId={languageId}
+            farmer={farmer}
+            step={setupStep}
+            isBusy={isSetupBusy}
+            error={setupError}
+            reassignedFromId={reassignedFromId}
+            pendingLoginNotice={pendingLoginNotice}
+            languageSwitchGuard={languageSwitchGuard}
+            onDismissLanguageGuard={() => setLanguageSwitchGuard(null)}
+            onLogout={handleSwitchFarmer}
+            onSelectLanguage={handleSelectLanguage}
+            onRequestLocationSuggestion={handleRequestLocationSuggestion}
+            isLocating={isLocating}
+            locationSuggestion={locationSuggestion}
+            locationPermission={locationPermission}
+            onAcceptSuggestedLanguage={handleAcceptSuggestedLanguage}
+            onDismissSuggestion={handleDismissSuggestion}
+            onRegisterRandom={handleRegisterRandom}
+            onRegisterCustom={handleRegisterCustom}
+            onLookupExisting={handleLookupExisting}
+            onLookupExistingStep1={handleLookupExistingStep1}
+            onResetPin={handleResetPin}
+            onSelectRegion={handleSelectRegion}
+          />
+        </div>
+        {reviewFooter}
+        {reviewModal}
         {devVoiceTestPill}
-      </>
+      </div>
     );
   }
 
@@ -1405,6 +1467,8 @@ export function App() {
           />
         )}
       </main>
+      {reviewFooter}
+      {reviewModal}
       {devVoiceTestPill}
     </div>
   );
