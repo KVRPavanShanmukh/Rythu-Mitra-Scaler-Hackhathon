@@ -305,7 +305,7 @@ export function FarmerSetupScreen({
       <div className="w-full max-w-xl rounded-3xl border border-[#D7E8DA] bg-white p-6 shadow-sm sm:p-8">
         <div className="text-center">
           <div className="mx-auto mb-4 flex justify-center">
-            <RythuMitraLogo className="h-16 w-16 rounded-2xl shadow-sm" />
+            <RythuMitraLogo className="h-20 w-20 shadow-sm" />
           </div>
           <h1 className="text-3xl font-bold text-[#13301E]">{t.appName}</h1>
           <p className="mt-1 text-base font-semibold text-[#1B7A3E]">

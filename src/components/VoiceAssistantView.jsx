@@ -166,7 +166,7 @@ export function VoiceAssistantView({
                 >
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EDF5EE] pb-3">
                     <div className="flex items-center gap-2.5">
-                      <RythuMitraLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
+                      <RythuMitraLogo className="h-9 w-9 shrink-0 shadow-xs" />
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold text-[#13301E] sm:text-lg">

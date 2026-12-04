@@ -1190,7 +1190,7 @@ export function App() {
   if (isBootstrapping) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#F4F9F4] text-[#145E2F]">
-        <RythuMitraLogo className="h-14 w-14 rounded-2xl shadow-sm" />
+        <RythuMitraLogo className="h-16 w-16 shadow-sm" />
         <div className="inline-flex items-center gap-2 text-base font-bold">
           <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
           <span>{t.loading}</span>

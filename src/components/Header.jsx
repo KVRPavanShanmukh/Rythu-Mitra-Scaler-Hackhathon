@@ -30,7 +30,7 @@ export function Header({
     <header className="sticky top-0 z-20 border-b border-[#D7E8DA] bg-white/95 backdrop-blur-sm">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-2.5">
-          <RythuMitraLogo className="h-11 w-11 shrink-0 rounded-2xl shadow-sm" />
+          <RythuMitraLogo className="h-11 w-11 shrink-0 shadow-sm" />
           <div className="leading-tight">
             <span className="block text-lg font-bold text-[#13301E] sm:text-xl">
               {t.appName}
