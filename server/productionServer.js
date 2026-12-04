@@ -14,6 +14,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleTtsProvidersRequest, handleTtsRequest } from './ttsHandler.js';
+import { applySecurityHeaders } from './auth/httpSecurity.js';
 import {
   handleRegister,
   handleGetQuestion,
@@ -45,12 +46,6 @@ const MIME_TYPES = {
   '.mp3': 'audio/mpeg',
   '.txt': 'text/plain; charset=utf-8',
 };
-
-function setSecurityHeaders(res) {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-}
 
 async function resolveSafeAssetPath(distDir, urlPath) {
   let cleanPath;
@@ -84,10 +79,11 @@ export function createProductionServer({ distDir = DEFAULT_DIST_DIR } = {}) {
   const resolvedDist = resolve(distDir);
 
   return http.createServer(async (req, res) => {
-    setSecurityHeaders(res);
-
     const reqUrl = req.url || '/';
     const pathname = reqUrl.split('?')[0];
+    applySecurityHeaders(req, res, {
+      isApi: pathname.startsWith('/api/') || pathname === '/healthz',
+    });
 
     if (pathname === '/healthz') {
       res.statusCode = 200;

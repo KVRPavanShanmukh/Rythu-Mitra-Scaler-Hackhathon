@@ -448,3 +448,242 @@ test('12. Non-disclosing recovery/question contract and PII redaction helpers', 
   assert.match(setupScreenSource, /id="reset-security-question"/);
   assert.match(setupScreenSource, /legacyLoginToggleBtn/);
 });
+
+test('13. Production hardening: PostgreSQL TLS options, versioned PIN_ENCRYPTION_SECRET, and transactional persistence', async () => {
+  const {
+    resolvePostgresSslOptions,
+    saveFarmerNotes,
+    saveFarmerConversations,
+  } = await import('../server/db/postgres.js');
+  const {
+    hashAndEncryptPin,
+    verifyEncryptedPin,
+    needsPinReencryption,
+  } = await import('../server/auth/serverCrypto.js');
+
+  // 1. PostgreSQL TLS preserves local dev & enforces strict verification on remote hosts
+  assert.equal(resolvePostgresSslOptions('postgresql://postgres:p@localhost:5432/rythu', {}), false);
+  assert.equal(resolvePostgresSslOptions('postgresql://postgres:p@127.0.0.1:5432/rythu', {}), false);
+  assert.deepEqual(
+    resolvePostgresSslOptions('postgresql://postgres:p@db.proj.supabase.co:5432/postgres', {}),
+    { rejectUnauthorized: true }
+  );
+  const sslWithCa = resolvePostgresSslOptions(
+    'postgresql://postgres:p@db.proj.supabase.co:5432/postgres',
+    { DATABASE_SSL_CA: '-----BEGIN CERTIFICATE-----\\nTEST\\n-----END CERTIFICATE-----' }
+  );
+  assert.equal(sslWithCa.rejectUnauthorized, true);
+  assert.ok(sslWithCa.ca.includes('\nTEST\n'));
+
+  // 2. Versioned PIN_ENCRYPTION_SECRET: v2 creation, v1 backward compatibility, rotation, and safe production failure
+  const legacyEnv = { NODE_ENV: 'development', DATABASE_URL: 'postgresql://postgres:old@db.example:5432/pg' };
+  const v1Pin = await hashAndEncryptPin('4829', legacyEnv);
+  assert.equal(v1Pin.keyVersion, 1);
+
+  const prodV2Env = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://postgres:old@db.example:5432/pg',
+    PIN_ENCRYPTION_SECRET: 'dedicated-production-pin-secret-32chars!',
+  };
+  // Existing v1 farmer record still verifies cleanly after adding PIN_ENCRYPTION_SECRET
+  assert.equal(await verifyEncryptedPin('4829', v1Pin, prodV2Env), true);
+  assert.equal(needsPinReencryption(v1Pin, prodV2Env), true);
+
+  // New PINs use v2 dedicated key and cannot be decrypted without PIN_ENCRYPTION_SECRET
+  const v2Pin = await hashAndEncryptPin('7391', prodV2Env);
+  assert.equal(v2Pin.keyVersion, 2);
+  assert.equal(await verifyEncryptedPin('7391', v2Pin, prodV2Env), true);
+  assert.equal(needsPinReencryption(v2Pin, prodV2Env), false);
+  assert.equal(await verifyEncryptedPin('7391', v2Pin, { NODE_ENV: 'production' }), false);
+
+  // Key rotation via PIN_ENCRYPTION_LEGACY_SECRETS
+  const rotatedEnv = {
+    NODE_ENV: 'production',
+    PIN_ENCRYPTION_SECRET: 'brand-new-rotated-pin-secret-32chars!!',
+    PIN_ENCRYPTION_LEGACY_SECRETS: 'dedicated-production-pin-secret-32chars!',
+  };
+  assert.equal(await verifyEncryptedPin('7391', v2Pin, rotatedEnv), true);
+
+  // Fail safely in production if PIN_ENCRYPTION_SECRET is missing or too short
+  await assert.rejects(
+    () => hashAndEncryptPin('1234', { NODE_ENV: 'production' }),
+    (err) => err.code === 'PIN_SECRET_MISSING'
+  );
+
+  // 3. Transactional saveFarmerNotes / saveFarmerConversations rollback on partial failure
+  const createMockPool = ({ failOnInsertIndex = -1 } = {}) => {
+    const queries = [];
+    let released = false;
+    let insertCount = 0;
+    const txClient = {
+      async query(sql, params) {
+        queries.push({ sql, params });
+        if (sql.startsWith('INSERT')) {
+          if (insertCount === failOnInsertIndex) {
+            throw new Error('Simulated mid-transaction INSERT failure');
+          }
+          insertCount += 1;
+        }
+        return { rows: [] };
+      },
+      release() {
+        released = true;
+      },
+    };
+    return {
+      queries,
+      isReleased: () => released,
+      pool: {
+        async connect() {
+          return txClient;
+        },
+      },
+    };
+  };
+
+  const okMock = createMockPool();
+  await saveFarmerNotes('uuid-1', [{ id: 'n1', text: 'A' }, { id: 'n2', text: 'B' }], {
+    type: 'pg',
+    client: okMock.pool,
+  });
+  assert.equal(okMock.queries[0].sql, 'BEGIN');
+  assert.equal(okMock.queries[okMock.queries.length - 1].sql, 'COMMIT');
+  assert.equal(okMock.isReleased(), true);
+
+  const failNotesMock = createMockPool({ failOnInsertIndex: 1 });
+  await assert.rejects(
+    () =>
+      saveFarmerNotes('uuid-1', [{ id: 'n1', text: 'A' }, { id: 'n2', text: 'B' }], {
+        type: 'pg',
+        client: failNotesMock.pool,
+      }),
+    /Simulated mid-transaction INSERT failure/
+  );
+  assert.equal(failNotesMock.queries[0].sql, 'BEGIN');
+  assert.equal(failNotesMock.queries.some((q) => q.sql === 'COMMIT'), false);
+  assert.equal(failNotesMock.queries[failNotesMock.queries.length - 1].sql, 'ROLLBACK');
+  assert.equal(failNotesMock.isReleased(), true);
+
+  const failConvMock = createMockPool({ failOnInsertIndex: 0 });
+  await assert.rejects(
+    () =>
+      saveFarmerConversations('uuid-1', [{ id: 'c1', turns: [] }], {
+        type: 'pg',
+        client: failConvMock.pool,
+      }),
+    /Simulated mid-transaction INSERT failure/
+  );
+  assert.equal(failConvMock.queries.some((q) => q.sql === 'COMMIT'), false);
+  assert.equal(failConvMock.queries[failConvMock.queries.length - 1].sql, 'ROLLBACK');
+  assert.equal(failConvMock.isReleased(), true);
+});
+
+test('14. Rate limiting, security headers (CSP & HTTPS-only HSTS), and production TTS override restriction', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { createRateLimiter, getClientIpIdentifier, sharedApiRateLimiter } = await import(
+    '../server/auth/rateLimiter.js'
+  );
+  const { selectCandidateProviders } = await import('../server/tts/providerManager.js');
+
+  // 1. Rate limiter hashes client IP (no raw IP stored) and enforces 429 limits
+  const mockReq = { headers: { 'x-forwarded-for': '203.0.113.42, 10.0.0.1' } };
+  const hashedIp = getClientIpIdentifier(mockReq);
+  assert.equal(hashedIp.includes('203.0.113.42'), false);
+  assert.equal(hashedIp.length, 24);
+
+  const limiter = createRateLimiter();
+  assert.equal(limiter.consume('auth:login', mockReq, { limit: 2, windowMs: 60000 }).allowed, true);
+  assert.equal(limiter.consume('auth:login', mockReq, { limit: 2, windowMs: 60000 }).allowed, true);
+  const blocked = limiter.consume('auth:login', mockReq, { limit: 2, windowMs: 60000 });
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds >= 1);
+
+  // 2. Production TTS provider override is restricted unless explicitly enabled
+  assert.throws(
+    () =>
+      selectCandidateProviders({
+        configuredProvider: 'existing',
+        providerOverride: 'sarvam',
+        languageId: 'en',
+        env: { NODE_ENV: 'production', SARVAM_API_KEY: 'k' },
+      }),
+    (err) => err.code === 'PROVIDER_OVERRIDE_DISABLED' && err.httpStatus === 403
+  );
+  assert.deepEqual(
+    selectCandidateProviders({
+      configuredProvider: 'existing',
+      providerOverride: 'sarvam',
+      languageId: 'en',
+      env: { NODE_ENV: 'production', TTS_ALLOW_PROVIDER_OVERRIDE: 'true', SARVAM_API_KEY: 'k' },
+    }),
+    ['sarvam']
+  );
+
+  // 3. Production server CSP + HTTPS-only HSTS (never HSTS on plain HTTP localhost)
+  const http = await import('node:http');
+  const server = createProductionServer({ distDir: './dist' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const httpRes = await fetch(`${baseUrl}/`);
+    assert.match(httpRes.headers.get('content-security-policy'), /media-src 'self' blob:/);
+    assert.match(httpRes.headers.get('content-security-policy'), /fonts\.googleapis\.com/);
+    assert.equal(httpRes.headers.get('strict-transport-security'), null, 'Plain HTTP localhost must not emit HSTS');
+
+    const httpsProxyHeaders = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: '/healthz',
+          method: 'GET',
+          headers: { 'x-forwarded-proto': 'https', host: 'rythumitra.example.com' },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.headers);
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(httpsProxyHeaders['content-security-policy'], "default-src 'none'; frame-ancestors 'none'");
+    assert.match(httpsProxyHeaders['strict-transport-security'], /max-age=31536000/);
+
+    // End-to-end HTTP 429 on auth endpoint after exceeding per-IP quota
+    sharedApiRateLimiter.clear();
+    for (let i = 0; i < 30; i += 1) {
+      await fetch(`${baseUrl}/api/auth/question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.99' },
+        body: JSON.stringify({ rythuId: 'bad' }),
+      });
+    }
+    const rlRes = await fetch(`${baseUrl}/api/auth/question`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.99' },
+      body: JSON.stringify({ rythuId: 'bad' }),
+    });
+    assert.equal(rlRes.status, 429);
+    assert.ok(rlRes.headers.get('retry-after'));
+    const rlBody = await rlRes.json();
+    assert.equal(rlBody.code, 'RATE_LIMITED');
+  } finally {
+    sharedApiRateLimiter.clear();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  // 4. Vercel config & Supabase revocation SQL exist with expected rules
+  const root = process.cwd();
+  const vercelJson = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+  assert.ok(Array.isArray(vercelJson.headers) && vercelJson.headers.length >= 2);
+  const revokeSql = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261204000000_harden_rls_and_grants.sql'),
+    'utf8'
+  );
+  for (const tbl of ['farmers', 'farmer_sessions', 'farmer_notes', 'farmer_conversations', 'farmer_migration_logs']) {
+    assert.ok(revokeSql.includes(`REVOKE ALL ON TABLE public.${tbl} FROM anon, authenticated;`));
+  }
+});

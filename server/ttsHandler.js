@@ -15,6 +15,8 @@ import {
   getProvidersSummary,
   synthesizeWithProviderManager,
 } from './tts/providerManager.js';
+import { applySecurityHeaders } from './auth/httpSecurity.js';
+import { sharedApiRateLimiter } from './auth/rateLimiter.js';
 
 export async function synthesizeSpeechMp3(text, options = {}, runtimeDeps = {}) {
   return synthesizeWithProviderManager(text, options, runtimeDeps);
@@ -22,9 +24,15 @@ export async function synthesizeSpeechMp3(text, options = {}, runtimeDeps = {}) 
 
 function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') {
+    if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > 16384) {
+      return Promise.reject(new Error('Payload too large'));
+    }
     return Promise.resolve(req.body);
   }
   if (typeof req.body === 'string') {
+    if (Buffer.byteLength(req.body, 'utf8') > 16384) {
+      return Promise.reject(new Error('Payload too large'));
+    }
     try {
       return Promise.resolve(req.body ? JSON.parse(req.body) : {});
     } catch (err) {
@@ -33,25 +41,41 @@ function readJsonBody(req) {
   }
 
   return new Promise((resolve, reject) => {
-    let raw = '';
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
     req.on('data', (chunk) => {
-      raw += chunk;
-      if (raw.length > 16384) {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > 16384) {
+        settled = true;
+        req.destroy?.();
         reject(new Error('Payload too large'));
+        return;
       }
+      chunks.push(buf);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
+        const raw = Buffer.concat(chunks).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
       } catch (err) {
         reject(err);
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
-export async function handleTtsProvidersRequest(_req, res) {
+export async function handleTtsProvidersRequest(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -59,6 +83,7 @@ export async function handleTtsProvidersRequest(_req, res) {
 }
 
 export async function handleTtsRequest(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
@@ -74,6 +99,24 @@ export async function handleTtsRequest(req, res) {
     res.statusCode = 405;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
+  }
+
+  const rl = sharedApiRateLimiter.consume('tts:synthesize', req, {
+    limit: 45,
+    windowMs: 60 * 1000,
+  });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSeconds));
+    res.statusCode = 429;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        error: 'Too many voice synthesis requests. Please wait briefly before trying again.',
+        code: 'RATE_LIMITED',
+        retryAfterSeconds: rl.retryAfterSeconds,
+      })
+    );
     return;
   }
 

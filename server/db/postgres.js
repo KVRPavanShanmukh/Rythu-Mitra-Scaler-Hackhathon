@@ -13,6 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import { redactSensitiveLogText, redactSupabaseUrl } from '../auth/serverCrypto.js';
@@ -47,6 +48,52 @@ export function isPostgresConfigured(env = process.env) {
 }
 
 /**
+ * Resolves PostgreSQL TLS options with strict certificate verification.
+ * Supports hosting provider CA certificates via DATABASE_SSL_CA / SUPABASE_DB_CA_CERT /
+ * PGSSL_CA (inline PEM) or PGSSLROOTCERT (file path), while preserving unencrypted
+ * local development connections on localhost / 127.0.0.1 / ::1.
+ */
+export function resolvePostgresSslOptions(dbUrl, env = process.env) {
+  let hostname = '';
+  let sslMode = (env?.PGSSLMODE || '').trim().toLowerCase();
+  try {
+    const parsed = new URL(dbUrl);
+    hostname = (parsed.hostname || '').toLowerCase();
+    sslMode = (parsed.searchParams.get('sslmode') || sslMode).toLowerCase();
+  } catch {
+    hostname = '';
+  }
+
+  const isLocalhost =
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]';
+
+  let ca = '';
+  const inlineCa =
+    (env?.DATABASE_SSL_CA || env?.SUPABASE_DB_CA_CERT || env?.PGSSL_CA || '').trim();
+  if (inlineCa) {
+    ca = inlineCa.replace(/\\n/g, '\n');
+  } else if (typeof env?.PGSSLROOTCERT === 'string' && env.PGSSLROOTCERT.trim()) {
+    ca = readFileSync(env.PGSSLROOTCERT.trim(), 'utf8');
+  }
+
+  const explicitRemoteSsl =
+    sslMode === 'require' || sslMode === 'verify-ca' || sslMode === 'verify-full';
+
+  if (isLocalhost && !ca && !explicitRemoteSsl) {
+    return false;
+  }
+
+  if (sslMode === 'disable' && isLocalhost) {
+    return false;
+  }
+
+  return ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
+}
+
+/**
  * Gets or creates the PostgreSQL connection pool or Supabase client.
  * In serverless environments (Vercel/AWS Lambda), pools are bounded (max: 2)
  * and cached on globalThis to prevent exhausting the Supabase connection pooler.
@@ -55,14 +102,13 @@ export function getDbClient(env = process.env) {
   const dbUrl = (env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DB_URL || '').trim();
   if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
     if (!globalThis._rythuPgPool) {
-      const isLocalhost = dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1');
       const isServerless = Boolean(env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME || env.NETLIFY);
       const maxConnections = isServerless ? 2 : (Number(env.PG_MAX_POOL) || 10);
       const idleTimeoutMillis = isServerless ? 5000 : 30000;
 
       globalThis._rythuPgPool = new Pool({
         connectionString: dbUrl,
-        ssl: isLocalhost ? false : { rejectUnauthorized: false },
+        ssl: resolvePostgresSslOptions(dbUrl, env),
         max: maxConnections,
         idleTimeoutMillis,
         connectionTimeoutMillis: 8000,
@@ -663,27 +709,53 @@ export async function getFarmerNotes(farmerDbId) {
   return [];
 }
 
-export async function saveFarmerNotes(farmerDbId, notesArray) {
-  const { type, client } = getDbClient();
-  const safeNotes = (notesArray || []).slice(0, 120);
+async function replaceFarmerJsonCollection(
+  client,
+  type,
+  tableName,
+  farmerDbId,
+  itemsArray,
+  maxItems
+) {
+  const safeItems = (itemsArray || []).slice(0, maxItems);
+  const serializedItems = safeItems.map((item) => JSON.stringify(item));
 
   if (type === 'pg') {
-    await client.query('DELETE FROM farmer_notes WHERE farmer_id = $1', [farmerDbId]);
-    if (safeNotes.length > 0) {
-      for (const note of safeNotes) {
-        await client.query(
-          'INSERT INTO farmer_notes (farmer_id, content) VALUES ($1, $2)',
-          [farmerDbId, JSON.stringify(note)]
+    const txClient = typeof client.connect === 'function' ? await client.connect() : client;
+    const shouldRelease = typeof client.connect === 'function' && typeof txClient?.release === 'function';
+    try {
+      await txClient.query('BEGIN');
+      await txClient.query(`DELETE FROM ${tableName} WHERE farmer_id = $1`, [farmerDbId]);
+      for (const serialized of serializedItems) {
+        await txClient.query(
+          `INSERT INTO ${tableName} (farmer_id, content) VALUES ($1, $2)`,
+          [farmerDbId, serialized]
         );
+      }
+      await txClient.query('COMMIT');
+    } catch (err) {
+      await txClient.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      if (shouldRelease) {
+        txClient.release();
       }
     }
   } else if (type === 'supabase') {
-    await client.from('farmer_notes').delete().eq('farmer_id', farmerDbId);
-    if (safeNotes.length > 0) {
-      const rows = safeNotes.map((content) => ({ farmer_id: farmerDbId, content }));
-      await client.from('farmer_notes').insert(rows);
+    const parsedItems = serializedItems.map((s) => JSON.parse(s));
+    const { error: delError } = await client.from(tableName).delete().eq('farmer_id', farmerDbId);
+    if (delError) throw delError;
+    if (parsedItems.length > 0) {
+      const rows = parsedItems.map((content) => ({ farmer_id: farmerDbId, content }));
+      const { error: insError } = await client.from(tableName).insert(rows);
+      if (insError) throw insError;
     }
   }
+}
+
+export async function saveFarmerNotes(farmerDbId, notesArray, dbOverride = null) {
+  const { type, client } = dbOverride || getDbClient();
+  await replaceFarmerJsonCollection(client, type, 'farmer_notes', farmerDbId, notesArray, 120);
 }
 
 export async function getFarmerConversations(farmerDbId) {
@@ -699,27 +771,16 @@ export async function getFarmerConversations(farmerDbId) {
   return [];
 }
 
-export async function saveFarmerConversations(farmerDbId, conversationsArray) {
-  const { type, client } = getDbClient();
-  const safeHistory = (conversationsArray || []).slice(0, 60);
-
-  if (type === 'pg') {
-    await client.query('DELETE FROM farmer_conversations WHERE farmer_id = $1', [farmerDbId]);
-    if (safeHistory.length > 0) {
-      for (const conv of safeHistory) {
-        await client.query(
-          'INSERT INTO farmer_conversations (farmer_id, content) VALUES ($1, $2)',
-          [farmerDbId, JSON.stringify(conv)]
-        );
-      }
-    }
-  } else if (type === 'supabase') {
-    await client.from('farmer_conversations').delete().eq('farmer_id', farmerDbId);
-    if (safeHistory.length > 0) {
-      const rows = safeHistory.map((content) => ({ farmer_id: farmerDbId, content }));
-      await client.from('farmer_conversations').insert(rows);
-    }
-  }
+export async function saveFarmerConversations(farmerDbId, conversationsArray, dbOverride = null) {
+  const { type, client } = dbOverride || getDbClient();
+  await replaceFarmerJsonCollection(
+    client,
+    type,
+    'farmer_conversations',
+    farmerDbId,
+    conversationsArray,
+    60
+  );
 }
 
 /**

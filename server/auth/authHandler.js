@@ -48,6 +48,8 @@ import {
   LOCKOUT_DURATION_MS,
 } from './serverCrypto.js';
 import { extractBearerToken } from './sessionStore.js';
+import { applySecurityHeaders } from './httpSecurity.js';
+import { sharedApiRateLimiter } from './rateLimiter.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -64,31 +66,78 @@ const DUMMY_PBKDF2_RECORD = {
 const GENERIC_AUTH_FAILED_MESSAGE =
   'Verification failed. Please check your Farmer ID and credentials.';
 
-function jsonResponse(res, statusCode, body) {
+function jsonResponse(res, statusCode, body, req = null) {
+  if (req) {
+    applySecurityHeaders(req, res, { isApi: true });
+  } else {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  }
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(body));
 }
 
+function enforceAuthIpRateLimit(req, res, bucketName, { limit, windowMs }) {
+  const result = sharedApiRateLimiter.consume(bucketName, req, { limit, windowMs });
+  if (!result.allowed) {
+    res.setHeader('Retry-After', String(result.retryAfterSeconds));
+    jsonResponse(
+      res,
+      429,
+      {
+        error: 'Too many requests from this network. Please wait before trying again.',
+        code: 'RATE_LIMITED',
+        retryAfterSeconds: result.retryAfterSeconds,
+      },
+      req
+    );
+    return false;
+  }
+  return true;
+}
+
 async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') {
+    if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > 32768) {
+      throw new Error('Payload too large');
+    }
     return req.body;
   }
   return new Promise((resolve, reject) => {
-    let raw = '';
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
     req.on('data', (chunk) => {
-      raw += chunk;
-      if (raw.length > 32768) reject(new Error('Payload too large'));
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > 32768) {
+        settled = true;
+        req.destroy?.();
+        reject(new Error('Payload too large'));
+        return;
+      }
+      chunks.push(buf);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
+        const raw = Buffer.concat(chunks).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
       } catch {
         reject(new Error('Invalid JSON'));
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -184,6 +233,10 @@ async function ensureDbConnected(res) {
 // POST /api/auth/register
 // ---------------------------------------------------------------------------
 export async function handleRegister(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
+  if (!enforceAuthIpRateLimit(req, res, 'auth:register', { limit: 10, windowMs: 10 * 60 * 1000 })) {
+    return;
+  }
   if (!(await ensureDbConnected(res))) return;
 
   let body;
@@ -291,12 +344,18 @@ export async function handleRegister(req, res) {
       },
     });
   } catch (err) {
+    if (err.code === 'PIN_SECRET_MISSING') {
+      return jsonResponse(res, 503, {
+        error: 'Account security service is not configured on the server.',
+        code: 'PIN_SECRET_MISSING',
+      }, req);
+    }
     if (err.code === '23505') {
       // Postgres unique violation
       return jsonResponse(res, 409, {
         error: 'That Farmer ID is already taken. Please try again.',
         code: 'DUPLICATE_ID',
-      });
+      }, req);
     }
     console.error('[Rythu Mitra Auth] Register error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
@@ -312,6 +371,10 @@ export async function handleRegister(req, res) {
 // revealing whether the Farmer ID exists, its PIN status, language, or question.
 // ---------------------------------------------------------------------------
 export async function handleGetQuestion(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
+  if (!enforceAuthIpRateLimit(req, res, 'auth:question', { limit: 30, windowMs: 2 * 60 * 1000 })) {
+    return;
+  }
   if (!(await ensureDbConnected(res))) return;
 
   let body;
@@ -340,6 +403,10 @@ export async function handleGetQuestion(req, res) {
 // POST /api/auth/login
 // ---------------------------------------------------------------------------
 export async function handleLogin(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
+  if (!enforceAuthIpRateLimit(req, res, 'auth:login', { limit: 20, windowMs: 2 * 60 * 1000 })) {
+    return;
+  }
   if (!(await ensureDbConnected(res))) return;
 
   let body;
@@ -437,6 +504,10 @@ export async function handleLogin(req, res) {
 // Allows authenticated legacy farmers (without a PIN) to enable 4-digit PIN auth
 // ---------------------------------------------------------------------------
 export async function handleSetupPin(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
+  if (!enforceAuthIpRateLimit(req, res, 'auth:setup-pin', { limit: 15, windowMs: 5 * 60 * 1000 })) {
+    return;
+  }
   const token = extractBearerToken(req.headers['authorization']);
   if (!token) {
     return jsonResponse(res, 401, {
@@ -496,6 +567,12 @@ export async function handleSetupPin(req, res) {
       farmer: toPublicFarmerProfile(fullProfile),
     });
   } catch (err) {
+    if (err?.code === 'PIN_SECRET_MISSING') {
+      return jsonResponse(res, 503, {
+        error: 'Account security service is not configured on the server.',
+        code: 'PIN_SECRET_MISSING',
+      }, req);
+    }
     console.error('[Rythu Mitra Auth] SetupPin error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Could not save your 4-digit PIN. Please try again.',
@@ -509,6 +586,10 @@ export async function handleSetupPin(req, res) {
 // Allows a farmer who forgot their PIN to reset it via their security question
 // ---------------------------------------------------------------------------
 export async function handleResetPin(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
+  if (!enforceAuthIpRateLimit(req, res, 'auth:reset-pin', { limit: 10, windowMs: 5 * 60 * 1000 })) {
+    return;
+  }
   if (!(await ensureDbConnected(res))) return;
 
   let body;
@@ -589,6 +670,12 @@ export async function handleResetPin(req, res) {
       message: 'Your 4-digit PIN has been updated. Please log in with your new PIN.',
     });
   } catch (err) {
+    if (err?.code === 'PIN_SECRET_MISSING') {
+      return jsonResponse(res, 503, {
+        error: 'Account security service is not configured on the server.',
+        code: 'PIN_SECRET_MISSING',
+      }, req);
+    }
     console.error('[Rythu Mitra Auth] ResetPin error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Could not reset PIN. Please try again.',
@@ -601,6 +688,10 @@ export async function handleResetPin(req, res) {
 // POST /api/auth/logout
 // ---------------------------------------------------------------------------
 export async function handleLogout(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
+  if (!enforceAuthIpRateLimit(req, res, 'auth:logout', { limit: 30, windowMs: 2 * 60 * 1000 })) {
+    return;
+  }
   const token = extractBearerToken(req.headers['authorization']);
   if (token) {
     try {
@@ -616,6 +707,7 @@ export async function handleLogout(req, res) {
 // GET /api/farmer/profile
 // ---------------------------------------------------------------------------
 export async function handleGetProfile(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
   const token = extractBearerToken(req.headers['authorization']);
   if (!token) {
     return jsonResponse(res, 401, {
@@ -657,6 +749,7 @@ export async function handleGetProfile(req, res) {
 // PUT /api/farmer/profile
 // ---------------------------------------------------------------------------
 export async function handleUpdateProfile(req, res) {
+  applySecurityHeaders(req, res, { isApi: true });
   const token = extractBearerToken(req.headers['authorization']);
   if (!token) {
     return jsonResponse(res, 401, {

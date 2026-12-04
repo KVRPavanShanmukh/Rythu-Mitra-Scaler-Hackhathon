@@ -115,6 +115,32 @@ export function getProvidersSummary(env = process.env) {
   };
 }
 
+export function isProviderOverrideAllowed(providerOverride, env = process.env) {
+  if (!providerOverride) return true;
+  const requested = normalizeProviderKey(providerOverride);
+  const configured = normalizeProviderKey(env?.TTS_PROVIDER || TTS_PROVIDER_IDS.EXISTING);
+  if (requested === configured) return true;
+
+  const allowFlag = String(env?.TTS_ALLOW_PROVIDER_OVERRIDE || '').trim().toLowerCase();
+  if (allowFlag === 'false') return false;
+
+  const allowedList =
+    typeof env?.TTS_ALLOWED_PROVIDERS === 'string' && env.TTS_ALLOWED_PROVIDERS.trim()
+      ? env.TTS_ALLOWED_PROVIDERS.split(',').map((p) => normalizeProviderKey(p))
+      : null;
+
+  if (allowFlag === 'true') {
+    return allowedList ? allowedList.includes(requested) : true;
+  }
+
+  // In production, restrict client provider overrides unless explicitly enabled
+  if (env?.NODE_ENV === 'production') {
+    return false;
+  }
+
+  return allowedList ? allowedList.includes(requested) : true;
+}
+
 export function selectCandidateProviders({
   configuredProvider = TTS_PROVIDER_IDS.EXISTING,
   providerOverride = null,
@@ -122,6 +148,14 @@ export function selectCandidateProviders({
   env = process.env,
 } = {}) {
   const lang = normalizeLanguageId(languageId);
+  if (providerOverride && !isProviderOverrideAllowed(providerOverride, env)) {
+    throw createProviderError(
+      'Requested TTS provider override is not permitted by server configuration.',
+      'PROVIDER_OVERRIDE_DISABLED',
+      403,
+      false
+    );
+  }
   const mode = normalizeProviderKey(providerOverride || configuredProvider);
 
   if (mode === TTS_PROVIDER_IDS.BROWSER || mode === TTS_PROVIDER_IDS.DISABLED) {

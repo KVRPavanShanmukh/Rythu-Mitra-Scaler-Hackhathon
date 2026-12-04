@@ -114,20 +114,144 @@ export function isValidPin(rawPin) {
   return typeof rawPin === 'string' && /^\d{4}$/.test(rawPin.trim());
 }
 
-/**
- * Derives a 256-bit AES-GCM encryption key for encrypting hashed PIN records at rest.
- */
-function derivePinEncryptionKey(env = process.env) {
-  const baseSecret =
-    (env.PIN_ENCRYPTION_SECRET || '').trim() ||
-    (env.SESSION_SECRET || '').trim() ||
-    (env.SUPABASE_SERVICE_ROLE_KEY || '').trim() ||
-    (env.DATABASE_URL || '').trim() ||
-    'rythu-mitra-default-pin-cipher-v1';
+const MIN_PIN_SECRET_LENGTH = 16;
+const LEGACY_V1_FALLBACK_DEFAULT = 'rythu-mitra-default-pin-cipher-v1';
 
+/**
+ * Returns true if a dedicated, non-trivial PIN_ENCRYPTION_SECRET is configured.
+ */
+export function hasDedicatedPinSecret(env = process.env) {
+  const secret = typeof env?.PIN_ENCRYPTION_SECRET === 'string' ? env.PIN_ENCRYPTION_SECRET.trim() : '';
+  return secret.length >= MIN_PIN_SECRET_LENGTH;
+}
+
+function deriveV2PinKey(secret) {
   return createHash('sha256')
-    .update(`rythu-mitra:pin-cipher:v1:${baseSecret}`)
+    .update(`rythu-mitra:pin-cipher:v2:${secret}`)
     .digest();
+}
+
+function deriveV1PinKey(secret) {
+  return createHash('sha256')
+    .update(`rythu-mitra:pin-cipher:v1:${secret}`)
+    .digest();
+}
+
+function getLegacyRotationSecrets(env = process.env) {
+  const raw = typeof env?.PIN_ENCRYPTION_LEGACY_SECRETS === 'string'
+    ? env.PIN_ENCRYPTION_LEGACY_SECRETS
+    : '';
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Derives candidate decryption keys for version 1 records without silently
+ * breaking existing farmers when PIN_ENCRYPTION_SECRET is introduced.
+ */
+function getV1DecryptionKeyCandidates(env = process.env) {
+  const candidates = [];
+  const seen = new Set();
+  const pushSecret = (secret) => {
+    const clean = typeof secret === 'string' ? secret.trim() : '';
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    candidates.push(deriveV1PinKey(clean));
+  };
+
+  pushSecret(env?.PIN_ENCRYPTION_SECRET);
+  for (const legacy of getLegacyRotationSecrets(env)) {
+    pushSecret(legacy);
+  }
+  pushSecret(env?.SESSION_SECRET);
+  pushSecret(env?.SUPABASE_SERVICE_ROLE_KEY);
+  pushSecret(env?.DATABASE_URL);
+
+  if (
+    env?.NODE_ENV !== 'production' ||
+    String(env?.ALLOW_LEGACY_DEFAULT_PIN_KEY || '').toLowerCase() === 'true'
+  ) {
+    pushSecret(LEGACY_V1_FALLBACK_DEFAULT);
+  }
+
+  return candidates;
+}
+
+/**
+ * Derives candidate decryption keys for version 2 records (dedicated PIN_ENCRYPTION_SECRET
+ * plus optional PIN_ENCRYPTION_LEGACY_SECRETS for safe key rotation).
+ */
+function getV2DecryptionKeyCandidates(env = process.env) {
+  const candidates = [];
+  const seen = new Set();
+  const pushSecret = (secret) => {
+    const clean = typeof secret === 'string' ? secret.trim() : '';
+    if (!clean || clean.length < MIN_PIN_SECRET_LENGTH || seen.has(clean)) return;
+    seen.add(clean);
+    candidates.push(deriveV2PinKey(clean));
+  };
+
+  pushSecret(env?.PIN_ENCRYPTION_SECRET);
+  for (const legacy of getLegacyRotationSecrets(env)) {
+    pushSecret(legacy);
+  }
+  return candidates;
+}
+
+function tryGcmDecrypt(storedRecord, key) {
+  const iv = Buffer.from(storedRecord.ivHex, 'hex');
+  const authTag = Buffer.from(storedRecord.authTagHex, 'hex');
+  const ciphertext = Buffer.from(storedRecord.ciphertextHex, 'hex');
+
+  const decipher = createDecipheriv(PIN_CIPHER_ALGORITHM.toLowerCase(), key, iv);
+  decipher.setAuthTag(authTag);
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  return JSON.parse(decrypted);
+}
+
+/**
+ * Derives the active encryption key and keyVersion for newly created/updated PIN records.
+ * Fails safely in production if PIN_ENCRYPTION_SECRET is missing or too short.
+ */
+function resolveActiveEncryptionKey(env = process.env) {
+  if (hasDedicatedPinSecret(env)) {
+    return {
+      keyVersion: 2,
+      key: deriveV2PinKey(env.PIN_ENCRYPTION_SECRET.trim()),
+    };
+  }
+
+  if (env?.NODE_ENV === 'production') {
+    const err = new Error('PIN_ENCRYPTION_SECRET must be configured in production (minimum 16 characters).');
+    err.code = 'PIN_SECRET_MISSING';
+    err.httpStatus = 503;
+    throw err;
+  }
+
+  // Non-production local development / unit test compatibility
+  const fallbackSecret =
+    (env?.SESSION_SECRET || '').trim() ||
+    (env?.SUPABASE_SERVICE_ROLE_KEY || '').trim() ||
+    (env?.DATABASE_URL || '').trim() ||
+    LEGACY_V1_FALLBACK_DEFAULT;
+
+  return {
+    keyVersion: 1,
+    key: deriveV1PinKey(fallbackSecret),
+  };
+}
+
+/**
+ * Returns true when an existing encrypted PIN envelope uses legacy v1 key derivation
+ * and a dedicated v2 PIN_ENCRYPTION_SECRET is configured for upgrade/migration.
+ */
+export function needsPinReencryption(storedRecord, env = process.env) {
+  if (!storedRecord || typeof storedRecord !== 'object') return false;
+  if (!hasDedicatedPinSecret(env)) return false;
+  const ver = Number(storedRecord.keyVersion || storedRecord.version || 1);
+  return ver < 2;
 }
 
 /**
@@ -163,7 +287,7 @@ export async function hashPin(rawPin, saltHex = null, iterations = PBKDF2_ITERAT
  * both salted/hashed (PBKDF2-SHA256) and authenticated-encrypted at rest.
  */
 export function encryptPinHash(pinHashObj, env = process.env) {
-  const key = derivePinEncryptionKey(env);
+  const { keyVersion, key } = resolveActiveEncryptionKey(env);
   const iv = randomBytes(12);
   const cipher = createCipheriv(PIN_CIPHER_ALGORITHM.toLowerCase(), key, iv);
   const plaintext = JSON.stringify(pinHashObj);
@@ -171,7 +295,8 @@ export function encryptPinHash(pinHashObj, env = process.env) {
   const authTag = cipher.getAuthTag();
 
   return {
-    version: 1,
+    version: keyVersion,
+    keyVersion,
     cipherAlgorithm: PIN_CIPHER_ALGORITHM,
     hashAlgorithm: ALGORITHM,
     ivHex: iv.toString('hex'),
@@ -182,6 +307,7 @@ export function encryptPinHash(pinHashObj, env = process.env) {
 
 /**
  * Decrypts an AES-256-GCM encrypted PIN hash envelope back into its PBKDF2 hash object.
+ * Supports keyVersion 2 (dedicated PIN_ENCRYPTION_SECRET) and legacy keyVersion 1 records.
  */
 export function decryptPinHash(storedRecord, env = process.env) {
   if (!storedRecord || typeof storedRecord !== 'object') return null;
@@ -200,19 +326,20 @@ export function decryptPinHash(storedRecord, env = process.env) {
     return null;
   }
 
-  try {
-    const key = derivePinEncryptionKey(env);
-    const iv = Buffer.from(storedRecord.ivHex, 'hex');
-    const authTag = Buffer.from(storedRecord.authTagHex, 'hex');
-    const ciphertext = Buffer.from(storedRecord.ciphertextHex, 'hex');
+  const keyVer = Number(storedRecord.keyVersion || storedRecord.version || 1);
+  const candidates =
+    keyVer >= 2
+      ? getV2DecryptionKeyCandidates(env)
+      : getV1DecryptionKeyCandidates(env);
 
-    const decipher = createDecipheriv(PIN_CIPHER_ALGORITHM.toLowerCase(), key, iv);
-    decipher.setAuthTag(authTag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-    return JSON.parse(decrypted);
-  } catch {
-    return null;
+  for (const key of candidates) {
+    try {
+      return tryGcmDecrypt(storedRecord, key);
+    } catch {
+      // Try next valid candidate key for this keyVersion
+    }
   }
+  return null;
 }
 
 /**
