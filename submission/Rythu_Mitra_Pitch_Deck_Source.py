@@ -75,8 +75,8 @@ FONT_REG, FONT_BOLD, FONT_ITAL, FONT_MONO = register_fonts()
 # ------------------------------------------------------------------------------
 # Editable Metadata & Content Constants
 # ------------------------------------------------------------------------------
-PRESENTER_NAME = "K.V.R Sai Pavan Shanmukh"
-PRESENTER_EMAIL = "pavanshanmukhkakarla@gmail.com"
+PRESENTER_NAME = os.environ.get("PRESENTER_NAME", "Rythu Mitra Team")
+PRESENTER_EMAIL = os.environ.get("PRESENTER_EMAIL", "")
 HACKATHON_TRACK = "Scaler x Wispr Flow Voice AI Challenge"
 REPO_URL = "https://github.com/KVRPavanShanmukh/Rythu-Mitra-Scaler-Hackhathon"
 TOTAL_SLIDES = 15
@@ -266,17 +266,22 @@ def slide_1(c):
         draw_para(c, f"<b>{head}</b>", cx + 14, cy - 12, cw - 28, font=FONT_BOLD, size=11.5, leading=15, color=MINT_BRIGHT)
         draw_para(c, body, cx + 14, cy - 32, cw - 28, font=FONT_REG, size=10.0, leading=13.8, color=MINT_TEXT)
 
-    # Presenter & Contact row
+    # Presenter & Repository row (omit personal email unless explicitly provided)
     c.setStrokeColor(HexColor("#1E6B3A"))
     c.line(52, 84, WIDTH - 52, 84)
     meta = [
-        ("CREATOR / PRESENTER", PRESENTER_NAME, 52, 250),
-        ("CONTACT EMAIL", PRESENTER_EMAIL, 315, 250),
-        ("PUBLIC GITHUB REPOSITORY", "github.com/KVRPavanShanmukh/Rythu-Mitra-Scaler-Hackhathon", 575, 340),
+        ("CREATOR / TEAM", PRESENTER_NAME, 52, 320),
+        ("PUBLIC GITHUB REPOSITORY", "github.com/KVRPavanShanmukh/Rythu-Mitra-Scaler-Hackhathon", 420, 480),
     ]
+    if PRESENTER_EMAIL:
+        meta = [
+            ("CREATOR / PRESENTER", PRESENTER_NAME, 52, 250),
+            ("CONTACT EMAIL", PRESENTER_EMAIL, 315, 250),
+            ("PUBLIC GITHUB REPOSITORY", "github.com/KVRPavanShanmukh/Rythu-Mitra-Scaler-Hackhathon", 575, 340),
+        ]
     for lbl, val, mx, mw in meta:
         draw_para(c, f"<b>{lbl}</b>", mx, 74, mw, font=FONT_BOLD, size=8.5, leading=11, color=MINT_BRIGHT)
-        draw_para(c, val, mx, 58, mw, font=FONT_BOLD if "K.V.R" in val else FONT_MONO if "github" in val else FONT_REG, size=10.5 if "github" not in val else 9.5, leading=13, color=white)
+        draw_para(c, val, mx, 58, mw, font=FONT_MONO if "github" in val else FONT_BOLD, size=10.5 if "github" not in val else 9.5, leading=13, color=white)
 
     c.setFillColor(HexColor("#BBF7D0"))
     c.setFont(FONT_REG, 8.8)
@@ -1175,8 +1180,8 @@ def slide_15(c):
     contact_lines = [
         ("Project:", "Rythu Mitra — Voice-First Agricultural Assistant"),
         ("Hackathon:", HACKATHON_TRACK),
-        ("Presenter:", PRESENTER_NAME),
-        ("Email:", PRESENTER_EMAIL),
+        ("Team:", PRESENTER_NAME),
+        *( [("Email:", PRESENTER_EMAIL)] if PRESENTER_EMAIL else [] ),
         ("GitHub:", REPO_URL),
         ("Run Demo:", "<font face='Courier'>docker compose up --build</font> &rarr; <font face='Courier'>http://localhost:3000</font>"),
         ("Voice QA:", "<font face='Courier'>http://localhost:3000/#/voice-test</font>"),
@@ -1205,7 +1210,8 @@ def slide_15(c):
 
     c.setFillColor(HexColor("#BBF7D0"))
     c.setFont(FONT_REG, 8.8)
-    c.drawString(48, 20, f"Rythu Mitra | {PRESENTER_NAME} | {PRESENTER_EMAIL}")
+    footer_text = f"Rythu Mitra | {PRESENTER_NAME}" + (f" | {PRESENTER_EMAIL}" if PRESENTER_EMAIL else "")
+    c.drawString(48, 20, footer_text)
     c.setFont(FONT_BOLD, 9)
     c.drawRightString(WIDTH - 48, 20, f"Slide 15 / {TOTAL_SLIDES}")
 

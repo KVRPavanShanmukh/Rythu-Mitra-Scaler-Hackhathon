@@ -31,6 +31,7 @@ import {
   createDbSession,
   validateDbSession,
   revokeDbSession,
+  revokeAllFarmerSessions,
   getFullFarmerProfile,
 } from '../db/postgres.js';
 import {
@@ -41,6 +42,8 @@ import {
   hashAndEncryptPin,
   verifyEncryptedPin,
   generateSessionToken,
+  redactSensitiveLogText,
+  toPublicFarmerProfile,
   MAX_AUTH_ATTEMPTS,
   LOCKOUT_DURATION_MS,
 } from './serverCrypto.js';
@@ -49,6 +52,17 @@ import { extractBearerToken } from './sessionStore.js';
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// Constant dummy PBKDF2 hash used to equalize work when a Farmer ID does not exist
+const DUMMY_PBKDF2_RECORD = {
+  algorithm: 'PBKDF2-SHA256',
+  saltHex: '0123456789abcdef0123456789abcdef',
+  hashHex: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
+  iterations: 100000,
+};
+
+const GENERIC_AUTH_FAILED_MESSAGE =
+  'Verification failed. Please check your Farmer ID and credentials.';
 
 function jsonResponse(res, statusCode, body) {
   res.statusCode = statusCode;
@@ -155,7 +169,7 @@ async function ensureDbConnected(res) {
     await connectAndInitialize();
     return true;
   } catch (err) {
-    console.error('[Rythu Mitra Auth] Database connection failed:', err.message);
+    console.error('[Rythu Mitra Auth] Database connection failed:', redactSensitiveLogText(err?.message));
     jsonResponse(res, 503, {
       error: 'Database authentication is temporarily unavailable.',
       code: 'DATABASE_UNAVAILABLE',
@@ -271,7 +285,7 @@ export async function handleRegister(req, res) {
       authMethod: 'pin',
       message: 'Account created and secured. Please log in with your Farmer ID and 4-digit PIN.',
       farmer: {
-        ...farmer,
+        ...toPublicFarmerProfile(farmer),
         notes: [],
         history: [],
       },
@@ -284,7 +298,7 @@ export async function handleRegister(req, res) {
         code: 'DUPLICATE_ID',
       });
     }
-    console.error('[Rythu Mitra Auth] Register error:', err.message);
+    console.error('[Rythu Mitra Auth] Register error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Registration failed. Please try again.',
       code: 'SERVER_ERROR',
@@ -294,6 +308,8 @@ export async function handleRegister(req, res) {
 
 // ---------------------------------------------------------------------------
 // POST /api/auth/question
+// Non-disclosing step-1 ID check: validates ID format & DB readiness without
+// revealing whether the Farmer ID exists, its PIN status, language, or question.
 // ---------------------------------------------------------------------------
 export async function handleGetQuestion(req, res) {
   if (!(await ensureDbConnected(res))) return;
@@ -313,31 +329,11 @@ export async function handleGetQuestion(req, res) {
     });
   }
 
-  try {
-    const farmer = await findFarmerByRythuId(rythuId, { selectSensitive: false });
-    if (!farmer) {
-      return jsonResponse(res, 404, {
-        error: 'Farmer ID not found. Please check your ID or register.',
-        code: 'NOT_FOUND',
-      });
-    }
-
-    return jsonResponse(res, 200, {
-      rythuId: farmer.rythuId,
-      hasPin: Boolean(farmer.hasPin),
-      authMethod: farmer.authMethod || (farmer.hasPin ? 'pin' : 'security_question'),
-      securityQuestion: farmer.securityQuestion,
-      securityQuestionKey: farmer.securityQuestionKey,
-      securityQuestionLanguage: farmer.securityQuestionLanguage,
-      languageId: farmer.languageId,
-    });
-  } catch (err) {
-    console.error('[Rythu Mitra Auth] GetQuestion error:', err.message);
-    return jsonResponse(res, 500, {
-      error: 'Could not retrieve security question. Please try again.',
-      code: 'SERVER_ERROR',
-    });
-  }
+  return jsonResponse(res, 200, {
+    ok: true,
+    rythuId,
+    requiresVerification: true,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -356,6 +352,8 @@ export async function handleLogin(req, res) {
   const rythuId = typeof body.rythuId === 'string' ? body.rythuId.trim() : '';
   const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
   const securityAnswer = body.securityAnswer || '';
+  const securityQuestionKey =
+    typeof body.securityQuestionKey === 'string' ? body.securityQuestionKey.trim() : '';
 
   if (!isValidRythuId(rythuId)) {
     return jsonResponse(res, 400, {
@@ -378,8 +376,13 @@ export async function handleLogin(req, res) {
     }
 
     if (!farmer) {
+      // Equalize PBKDF2 computation time so invalid IDs are not distinguishable by timing
+      await verifySecurityAnswer(
+        isValidSecurityAnswer(securityAnswer) ? securityAnswer : 'timing-equalization',
+        DUMMY_PBKDF2_RECORD
+      ).catch(() => {});
       return jsonResponse(res, 401, {
-        error: 'Verification failed. Please check your Farmer ID and credentials.',
+        error: GENERIC_AUTH_FAILED_MESSAGE,
         code: 'AUTH_FAILED',
       });
     }
@@ -391,7 +394,11 @@ export async function handleLogin(req, res) {
       }
     } else {
       // Legacy / previous farmers without a PIN continue to authenticate via security question
-      if (isValidSecurityAnswer(securityAnswer)) {
+      const questionMatches =
+        !securityQuestionKey ||
+        !farmer.securityQuestionKey ||
+        securityQuestionKey === farmer.securityQuestionKey;
+      if (questionMatches && isValidSecurityAnswer(securityAnswer)) {
         verified = await verifySecurityAnswer(securityAnswer, farmer.securityAnswerHash);
       }
     }
@@ -399,9 +406,7 @@ export async function handleLogin(req, res) {
     if (!verified) {
       await recordFailedAttempt(rythuId, MAX_AUTH_ATTEMPTS, LOCKOUT_DURATION_MS);
       return jsonResponse(res, 401, {
-        error: farmer.hasPin
-          ? 'Verification failed. Please check your Farmer ID and 4-digit PIN.'
-          : 'Verification failed. Please check your Farmer ID and security answer.',
+        error: GENERIC_AUTH_FAILED_MESSAGE,
         code: 'AUTH_FAILED',
       });
     }
@@ -415,11 +420,11 @@ export async function handleLogin(req, res) {
 
     return jsonResponse(res, 200, {
       sessionToken: token,
-      farmer: safeProfile,
+      farmer: toPublicFarmerProfile(safeProfile),
       notifyPinSetup: !safeProfile.hasPin,
     });
   } catch (err) {
-    console.error('[Rythu Mitra Auth] Login error:', err.message);
+    console.error('[Rythu Mitra Auth] Login error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Login failed. Please try again.',
       code: 'SERVER_ERROR',
@@ -429,7 +434,7 @@ export async function handleLogin(req, res) {
 
 // ---------------------------------------------------------------------------
 // POST /api/auth/setup-pin
-// Allows authenticated legacy farmers to enable 4-digit PIN authentication
+// Allows authenticated legacy farmers (without a PIN) to enable 4-digit PIN auth
 // ---------------------------------------------------------------------------
 export async function handleSetupPin(req, res) {
   const token = extractBearerToken(req.headers['authorization']);
@@ -448,6 +453,17 @@ export async function handleSetupPin(req, res) {
       return jsonResponse(res, 401, {
         error: 'Authentication required.',
         code: 'UNAUTHORIZED',
+      });
+    }
+
+    const existingFarmer = await findFarmerByRythuId(session.rythuId, { selectSensitive: false });
+    if (!existingFarmer) {
+      return jsonResponse(res, 404, { error: 'Farmer profile not found.', code: 'NOT_FOUND' });
+    }
+    if (existingFarmer.hasPin) {
+      return jsonResponse(res, 409, {
+        error: 'A 4-digit PIN is already configured for this account. Use PIN recovery to change it.',
+        code: 'PIN_ALREADY_CONFIGURED',
       });
     }
 
@@ -472,13 +488,15 @@ export async function handleSetupPin(req, res) {
       return jsonResponse(res, 404, { error: 'Farmer profile not found.', code: 'NOT_FOUND' });
     }
 
+    await revokeAllFarmerSessions(existingFarmer.dbId, { exceptRawToken: token });
+
     const fullProfile = await getFullFarmerProfile(session.rythuId);
     return jsonResponse(res, 200, {
       ok: true,
-      farmer: fullProfile,
+      farmer: toPublicFarmerProfile(fullProfile),
     });
   } catch (err) {
-    console.error('[Rythu Mitra Auth] SetupPin error:', err.message);
+    console.error('[Rythu Mitra Auth] SetupPin error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Could not save your 4-digit PIN. Please try again.',
       code: 'SERVER_ERROR',
@@ -502,6 +520,8 @@ export async function handleResetPin(req, res) {
 
   const rythuId = typeof body.rythuId === 'string' ? body.rythuId.trim() : '';
   const securityAnswer = body.securityAnswer || '';
+  const securityQuestionKey =
+    typeof body.securityQuestionKey === 'string' ? body.securityQuestionKey.trim() : '';
 
   if (!isValidRythuId(rythuId)) {
     return jsonResponse(res, 400, {
@@ -529,15 +549,30 @@ export async function handleResetPin(req, res) {
       });
     }
 
+    if (!farmer) {
+      await verifySecurityAnswer(
+        isValidSecurityAnswer(securityAnswer) ? securityAnswer : 'timing-equalization',
+        DUMMY_PBKDF2_RECORD
+      ).catch(() => {});
+      return jsonResponse(res, 401, {
+        error: GENERIC_AUTH_FAILED_MESSAGE,
+        code: 'AUTH_FAILED',
+      });
+    }
+
+    const questionMatches =
+      !securityQuestionKey ||
+      !farmer.securityQuestionKey ||
+      securityQuestionKey === farmer.securityQuestionKey;
     const answerMatches =
-      farmer && isValidSecurityAnswer(securityAnswer)
+      questionMatches && isValidSecurityAnswer(securityAnswer)
         ? await verifySecurityAnswer(securityAnswer, farmer.securityAnswerHash)
         : false;
 
-    if (!farmer || !answerMatches) {
-      if (farmer) await recordFailedAttempt(rythuId, MAX_AUTH_ATTEMPTS, LOCKOUT_DURATION_MS);
+    if (!answerMatches) {
+      await recordFailedAttempt(rythuId, MAX_AUTH_ATTEMPTS, LOCKOUT_DURATION_MS);
       return jsonResponse(res, 401, {
-        error: 'Verification failed. Please check your Farmer ID and security answer.',
+        error: GENERIC_AUTH_FAILED_MESSAGE,
         code: 'AUTH_FAILED',
       });
     }
@@ -545,6 +580,7 @@ export async function handleResetPin(req, res) {
     await clearFailedAttempts(rythuId);
     const pinHash = await hashAndEncryptPin(pinValidation.pin);
     await setFarmerPin(rythuId, pinHash);
+    await revokeAllFarmerSessions(farmer.dbId);
 
     return jsonResponse(res, 200, {
       ok: true,
@@ -553,7 +589,7 @@ export async function handleResetPin(req, res) {
       message: 'Your 4-digit PIN has been updated. Please log in with your new PIN.',
     });
   } catch (err) {
-    console.error('[Rythu Mitra Auth] ResetPin error:', err.message);
+    console.error('[Rythu Mitra Auth] ResetPin error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Could not reset PIN. Please try again.',
       code: 'SERVER_ERROR',
@@ -607,9 +643,9 @@ export async function handleGetProfile(req, res) {
       });
     }
 
-    return jsonResponse(res, 200, { farmer });
+    return jsonResponse(res, 200, { farmer: toPublicFarmerProfile(farmer) });
   } catch (err) {
-    console.error('[Rythu Mitra Auth] GetProfile error:', err.message);
+    console.error('[Rythu Mitra Auth] GetProfile error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Could not load farmer profile.',
       code: 'SERVER_ERROR',
@@ -660,9 +696,9 @@ export async function handleUpdateProfile(req, res) {
       return jsonResponse(res, 404, { error: 'Farmer profile not found.', code: 'NOT_FOUND' });
     }
 
-    return jsonResponse(res, 200, { farmer: updated });
+    return jsonResponse(res, 200, { farmer: toPublicFarmerProfile(updated) });
   } catch (err) {
-    console.error('[Rythu Mitra Auth] UpdateProfile error:', err.message);
+    console.error('[Rythu Mitra Auth] UpdateProfile error:', redactSensitiveLogText(err?.message));
     return jsonResponse(res, 500, {
       error: 'Could not update farmer profile.',
       code: 'SERVER_ERROR',

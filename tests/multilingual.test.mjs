@@ -2578,3 +2578,189 @@ test('30. Bottom Review button, 5-language feature questions, 1-5 rating, and ma
   assert.match(modalSource, /id="review-suggestions-input"/);
   assert.match(modalSource, /\[1, 2, 3, 4, 5\]\.map/);
 });
+
+test('31. TTS PII masking (Aadhaar, +91 phones, lowercase PAN, separated bank accounts, emails, helplines) & cache sanitization', async () => {
+  const { maskPiiForExternalSpeech, sanitizeForSpokenOutput } = await import(
+    '../src/services/tts/speechFormatter.js'
+  );
+  const { buildServerAudioCacheKey, synthesizeWithProviderManager, clearTtsAudioCache } = await import(
+    '../server/tts/providerManager.js'
+  );
+  const { createNeuralTtsProvider } = await import('../src/services/tts/neuralTtsProvider.js');
+
+  // 1. Aadhaar with spaces and hyphens
+  const aadhaarSpaced = maskPiiForExternalSpeech('Aadhaar is 1234 5678 9012.');
+  const aadhaarHyphen = maskPiiForExternalSpeech('Aadhaar is 1234-5678-9012.');
+  assert.equal(aadhaarSpaced.includes('1234 5678 9012'), false);
+  assert.equal(aadhaarHyphen.includes('1234-5678-9012'), false);
+  assert.match(aadhaarSpaced, /identification number/);
+  assert.match(aadhaarHyphen, /identification number/);
+
+  // 2. Indian phone numbers with +91 (contiguous, spaced, hyphenated)
+  for (const phone of ['+91 9876543210', '+91-98765-43210', '+919876543210']) {
+    const out = maskPiiForExternalSpeech(`Call me at ${phone} tomorrow.`);
+    assert.equal(out.includes('9876543210'), false, `Phone ${phone} must be masked`);
+    assert.equal(out.includes('98765-43210'), false, `Phone ${phone} must be masked`);
+    assert.match(out, /phone number/);
+  }
+
+  // 3. PAN in lowercase (and uppercase)
+  const panLower = maskPiiForExternalSpeech('My PAN is abcde1234f.');
+  assert.equal(panLower.includes('abcde1234f'), false);
+  assert.match(panLower, /personal ID/);
+
+  // 4. Bank account numbers with separators
+  for (const acct of ['1234-5678-9012-3456', '1234 5678 901 234', '123-456-789-012']) {
+    const out = maskPiiForExternalSpeech(`Bank account ${acct} is linked.`);
+    assert.equal(out.includes(acct), false, `Account ${acct} must be masked`);
+    assert.match(out, /account number/);
+  }
+
+  // 5. Email addresses
+  const emailOut = maskPiiForExternalSpeech('Send receipt to rythu.farmer+1@gmail.com please.');
+  assert.equal(emailOut.includes('rythu.farmer+1@gmail.com'), false);
+  assert.match(emailOut, /email address/);
+
+  // 6. Official agricultural helplines preserved verbatim
+  const helplineOut = maskPiiForExternalSpeech(
+    'Call Kisan Call Center 1800-180-1551 or PMFBY 14447 or 1800 180 1551; do not share 1234-5678-9012.'
+  );
+  assert.equal(helplineOut.includes('1800-180-1551'), true);
+  assert.equal(helplineOut.includes('1800 180 1551'), true);
+  assert.equal(helplineOut.includes('14447'), true);
+  assert.equal(helplineOut.includes('1234-5678-9012'), false);
+
+  // Confirm sanitizeForSpokenOutput masks PII
+  const spoken = sanitizeForSpokenOutput('Email test@example.com or call 1800-180-1551');
+  assert.equal(spoken.includes('test@example.com'), false);
+  assert.equal(spoken.includes('1800-180-1551'), true);
+
+  // Confirm server audio cache key & external provider adapter receive sanitized text only
+  clearTtsAudioCache();
+  const rawSensitive =
+    'Helpline 1800-180-1551. Aadhaar 1234 5678 9012, PAN abcde1234f, Phone +91 9876543210, Acct 1234-5678-9012-3456, Email farmer@example.com';
+  const serverCacheKey = buildServerAudioCacheKey({
+    candidateKey: 'existing',
+    languageId: 'en',
+    text: rawSensitive,
+  });
+  for (const secret of ['1234 5678 9012', 'abcde1234f', '9876543210', '1234-5678-9012-3456', 'farmer@example.com']) {
+    assert.equal(serverCacheKey.includes(secret), false, `Cache key leaked ${secret}`);
+  }
+  assert.equal(serverCacheKey.includes('1800-180-1551'), true);
+
+  let adapterReceivedText = '';
+  await synthesizeWithProviderManager(
+    rawSensitive,
+    { languageId: 'en' },
+    {
+      env: { TTS_PROVIDER: 'existing' },
+      adapters: {
+        existing: async (txt) => {
+          adapterReceivedText = txt;
+          return {
+            audioBuffer: Buffer.from('mp3'),
+            contentType: 'audio/mpeg',
+            voiceName: 'en-IN-NeerjaExpressiveNeural',
+            languageId: 'en',
+            locale: 'en-IN',
+            gender: 'Female',
+            providerKey: 'existing',
+            providerName: 'msedge-tts',
+            model: 'neural-edge',
+          };
+        },
+      },
+    }
+  );
+  for (const secret of ['1234 5678 9012', 'abcde1234f', '9876543210', '1234-5678-9012-3456', 'farmer@example.com']) {
+    assert.equal(adapterReceivedText.includes(secret), false, `External adapter received raw ${secret}`);
+  }
+  assert.equal(adapterReceivedText.includes('1800-180-1551'), true);
+
+  // Confirm client neuralTtsProvider sends sanitized text over /api/tts
+  const origFetch = globalThis.fetch;
+  let clientPostedText = '';
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    clientPostedText = body.text;
+    return {
+      ok: true,
+      headers: { get: () => '' },
+      blob: async () => new Blob(['audio'], { type: 'audio/mpeg' }),
+    };
+  };
+  try {
+    const clientProvider = createNeuralTtsProvider();
+    await clientProvider.fetchAudioPayload(
+      { text: rawSensitive, neuralRate: 0.95, neuralPitch: '+0Hz' },
+      'en'
+    );
+    assert.equal(clientPostedText.includes('abcde1234f'), false);
+    assert.equal(clientPostedText.includes('farmer@example.com'), false);
+    assert.equal(clientPostedText.includes('1800-180-1551'), true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('32. Browser speech recognition privacy notice and legacy browser storage sanitization', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { UI_TRANSLATIONS } = await import('../src/services/i18n/translations.js');
+  const {
+    loadReviews,
+    maskFarmerId,
+    setSavedActiveConversationId,
+    clearAllActiveConversationKeys,
+  } = await import('../src/utils/storage.js');
+
+  for (const lang of ['en', 'te', 'ta', 'kn', 'ml']) {
+    const note = UI_TRANSLATIONS[lang]?.mic?.speechPrivacyNote;
+    assert.ok(typeof note === 'string' && note.length > 20, `Missing mic.speechPrivacyNote for ${lang}`);
+    assert.equal(/exclusively on our server/i.test(note), false);
+  }
+
+  const root = process.cwd();
+  for (const comp of [
+    'src/components/WelcomeScreen.jsx',
+    'src/components/VoiceAssistantView.jsx',
+    'src/components/NotesView.jsx',
+  ]) {
+    const src = fs.readFileSync(path.join(root, comp), 'utf8');
+    assert.match(src, /speechPrivacyNote/, `${comp} must display speechPrivacyNote`);
+  }
+
+  // Legacy unmasked review records in localStorage are sanitized in-place on load without deleting reviews
+  globalThis.localStorage.clear();
+  const legacyReviews = [
+    {
+      id: 'rev-legacy-1',
+      farmerId: '48291',
+      languageId: 'en',
+      rating: 4,
+      improvements: 'Call me at +91 9876543210',
+      suggestions: 'Email farmer@example.com',
+      featureFeedback: { voice_input: 'PAN abcde1234f works' },
+    },
+  ];
+  globalThis.localStorage.setItem('rythu_mitra_reviews_v1', JSON.stringify(legacyReviews));
+
+  const loaded = loadReviews();
+  assert.equal(loaded.length, 1, 'Legacy review must not be deleted');
+  assert.equal(loaded[0].farmerId, maskFarmerId('48291'));
+  assert.equal(loaded[0].improvements.includes('9876543210'), false);
+  assert.equal(loaded[0].suggestions.includes('farmer@example.com'), false);
+  assert.equal(loaded[0].featureFeedback.voice_input.includes('abcde1234f'), false);
+
+  const persistedAfterLoad = JSON.parse(globalThis.localStorage.getItem('rythu_mitra_reviews_v1'));
+  assert.equal(persistedAfterLoad[0].farmerId, '•••91');
+
+  // Logout cleanup removes active-conversation keys while preserving saved reviews
+  setSavedActiveConversationId('48291', 'conv-123');
+  setSavedActiveConversationId('10293', 'conv-456');
+  clearAllActiveConversationKeys();
+  assert.equal(globalThis.localStorage.getItem('rythu_mitra_active_conv_48291'), null);
+  assert.equal(globalThis.localStorage.getItem('rythu_mitra_active_conv_10293'), null);
+  assert.ok(globalThis.localStorage.getItem('rythu_mitra_reviews_v1'), 'Reviews remain preserved');
+});

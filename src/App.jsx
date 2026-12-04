@@ -46,6 +46,7 @@ import {
 import { getRegionMeta } from './services/i18n/regionalVocabulary';
 import { getTranslations } from './services/i18n/translations';
 import {
+  clearAllActiveConversationKeys,
   formatConversationForNote,
   getSavedActiveConversationId,
   loadReviews,
@@ -490,7 +491,15 @@ export function App() {
   );
 
   const handleLookupExisting = useCallback(
-    async ({ farmerId, pin = '', securityQuestionId, securityAnswer, useMongo = true, useDb = true } = {}) => {
+    async ({
+      farmerId,
+      pin = '',
+      securityQuestionId,
+      securityQuestionKey = '',
+      securityAnswer,
+      useMongo = true,
+      useDb = true,
+    } = {}) => {
       setSetupError(null);
       setIsSetupBusy(true);
       try {
@@ -499,6 +508,7 @@ export function App() {
           const { farmer: loaded } = await authenticateFarmerDb({
             rythuId: (farmerId || '').trim(),
             pin,
+            securityQuestionKey: securityQuestionKey || securityQuestionId || '',
             securityAnswer,
           });
           setMongoAvailable(true);
@@ -666,10 +676,11 @@ export function App() {
   );
 
   const handleResetPin = useCallback(
-    async ({ rythuId, securityAnswer, pin, confirmPin, reenteredPin }) => {
+    async ({ rythuId, securityQuestionKey = '', securityAnswer, pin, confirmPin, reenteredPin }) => {
       try {
         return await resetFarmerPinDb({
           rythuId,
+          securityQuestionKey,
           securityAnswer,
           pin,
           confirmPin,
@@ -727,6 +738,8 @@ export function App() {
 
   const handleSwitchFarmer = useCallback(() => {
     const activeId = farmerRef.current?.id;
+    setSavedActiveConversationId(activeId, '');
+    clearAllActiveConversationKeys();
     logoutFarmerDb().catch(() => {});
     logoutFarmerSession(activeId).catch(() => {});
     sessionTokenRef.current = '';

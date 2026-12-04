@@ -121,10 +121,13 @@ export const UI_TRANSLATIONS = {
         legacyDismissBtn: 'Later',
         setupSuccessBanner: '4-digit PIN enabled! Next time, you can log in with your Farmer ID and 4-digit PIN.',
         cancelBtn: 'Cancel',
+        legacyLoginToggleBtn: 'Registered without a PIN? Sign in with security question',
+        usePinLoginBtn: 'Sign in with 4-digit PIN instead',
       },
       security: {
         questionLabel: 'Choose a personal security question',
         loginQuestionLabel: 'Your registered security question',
+        selectQuestionLabel: 'Select the security question you registered with',
         answerLabel: 'Your personal answer',
         answerPlaceholder: 'e.g. Guntur or Paddy',
         loginAnswerPlaceholder: 'Enter your registered answer',
@@ -163,6 +166,8 @@ export const UI_TRANSLATIONS = {
         `Speech recognition language: ${nativeName} (${locale})`,
       districtClaimNote:
         'Voice input recognizes your selected language locale; local farming terms are understood via regional vocabulary.',
+      speechPrivacyNote:
+        'Voice input uses your browser’s speech recognition, which may process microphone audio through the browser’s speech service. Prefer not to use the mic? You can type below anytime.',
       errors: {
         PERMISSION_DENIED:
           'Microphone permission is needed. Please allow microphone access in your browser settings.',
@@ -530,10 +535,13 @@ export const UI_TRANSLATIONS = {
         legacyDismissBtn: 'తర్వాత',
         setupSuccessBanner: '4 అంకెల పిన్ సక్రియం అయింది! తర్వాతి సారి మీరు మీ రైతు ఐడీ మరియు 4 అంకెల పిన్‌తో లాగిన్ అవ్వవచ్చు.',
         cancelBtn: 'రద్దు చేయండి',
+        legacyLoginToggleBtn: 'పిన్ లేని పాత ఖాతా? భద్రతా ప్రశ్నతో లాగిన్ అవ్వండి',
+        usePinLoginBtn: 'బదులుగా 4 అంకెల పిన్‌తో లాగిన్ అవ్వండి',
       },
       security: {
         questionLabel: 'మీ భద్రతా ప్రశ్నను ఎంచుకోండి',
         loginQuestionLabel: 'మీరు ఎంచుకున్న భద్రతా ప్రశ్న',
+        selectQuestionLabel: 'మీరు నమోదు చేసిన భద్రతా ప్రశ్నను ఎంచుకోండి',
         answerLabel: 'మీ వ్యక్తిగత సమాధానం',
         answerPlaceholder: 'ఉదా: గుంటూరు లేదా వరి',
         loginAnswerPlaceholder: 'మీరు ఇచ్చిన సమాధానం రాయండి',
@@ -572,6 +580,8 @@ export const UI_TRANSLATIONS = {
         `వాయిస్ గుర్తింపు భాష: ${nativeName} (${locale})`,
       districtClaimNote:
         'బ్రౌజర్ వాయిస్ గుర్తింపు భాష స్థాయిలో (${locale}) పనిచేస్తుంది; యాస పదాలు ప్రత్యేక పదకోశంతో అర్థం చేసుకుంటాము.',
+      speechPrivacyNote:
+        'వాయిస్ ఇన్‌పుట్ మీ బ్రౌజర్ స్పీచ్ రికగ్నిషన్‌ను ఉపయోగిస్తుంది; ఇది మీ మైక్రోఫోన్ ఆడియోను బ్రౌజర్ స్పీచ్ సర్వీస్ ద్వారా ప్రాసెస్ చేయవచ్చు. మైక్ వద్దనుకుంటే ఎప్పుడైనా క్రింద టైప్ చేయవచ్చు.',
       errors: {
         PERMISSION_DENIED:
           'మైక్రోఫోన్ అనుమతి ఇవ్వండి. మీ బ్రౌజర్ సెట్టింగ్స్‌లో అనుమతించండి.',
@@ -937,10 +947,13 @@ export const UI_TRANSLATIONS = {
         legacyDismissBtn: 'பிறகு',
         setupSuccessBanner: '4 இலக்க PIN இயக்கப்பட்டது! அடுத்த முறை உங்கள் விவசாயி எண் மற்றும் 4 இலக்க PIN உடன் உள்நுழையலாம்.',
         cancelBtn: 'ரத்து செய்',
+        legacyLoginToggleBtn: 'PIN இல்லாத பழைய கணக்கா? பாதுகாப்பு கேள்வி மூலம் உள்நுழைக',
+        usePinLoginBtn: 'பதிலாக 4 இலக்க PIN மூலம் உள்நுழைக',
       },
       security: {
         questionLabel: 'உங்கள் பாதுகாப்பு கேள்வியைத் தேர்ந்தெடுக்கவும்',
         loginQuestionLabel: 'பதிவு செய்த பாதுகாப்பு கேள்வி',
+        selectQuestionLabel: 'நீங்கள் பதிவு செய்த பாதுகாப்பு கேள்வியைத் தேர்ந்தெடுக்கவும்',
         answerLabel: 'உங்கள் தனிப்பட்ட பதில்',
         answerPlaceholder: 'உ-ம்: தஞ்சாவூர் அல்லது நெல்',
         loginAnswerPlaceholder: 'உங்கள் பதிலை உள்ளிடவும்',
@@ -979,6 +992,8 @@ export const UI_TRANSLATIONS = {
         `பேச்சுணர் மொழி: ${nativeName} (${locale})`,
       districtClaimNote:
         'உலாவி பேச்சுணரி மொழி அடிப்படையில் (${locale}) செயல்படும்; வட்டாரச் சொற்கள் தனி அகராதியால் புரிந்துகொள்ளப்படும்.',
+      speechPrivacyNote:
+        'குரல் உள்ளீடு உங்கள் உலாவியின் பேச்சுணர் சேவையைப் பயன்படுத்துகிறது; இது மைக்ரோஃபோன் ஒலியை உலாவியின் பேச்சுச் சேவை மூலம் செயலாக்கக்கூடும். எப்போது வேண்டுமானாலும் கீழே தட்டச்சு செய்யலாம்.',
       errors: {
         PERMISSION_DENIED:
           'மைக்ரோஃபோன் அனுமதி தேவை. உலாவி அமைப்புகளில் அனுமதிக்கவும்.',
@@ -1345,10 +1360,13 @@ export const UI_TRANSLATIONS = {
         legacyDismissBtn: 'ನಂತರ',
         setupSuccessBanner: '4 ಅಂಕಿಯ PIN ಸಕ್ರಿಯಗೊಂಡಿದೆ! ಮುಂದಿನ ಬಾರಿ ನಿಮ್ಮ ರೈತ ಐಡಿ ಮತ್ತು 4 ಅಂಕಿಯ PIN ಬಳಸಿ ಲಾಗಿನ್ ಆಗಬಹುದು.',
         cancelBtn: 'ರದ್ದುಮಾಡಿ',
+        legacyLoginToggleBtn: 'PIN ಇಲ್ಲದ ಹಳೆಯ ಖಾತೆಯೇ? ಭದ್ರತಾ ಪ್ರಶ್ನೆಯೊಂದಿಗೆ ಲಾಗಿನ್ ಆಗಿ',
+        usePinLoginBtn: 'ಬದಲಿಗೆ 4 ಅಂಕಿಯ PIN ಬಳಸಿ ಲಾಗಿನ್ ಆಗಿ',
       },
       security: {
         questionLabel: 'ನಿಮ್ಮ ಭದ್ರತಾ ಪ್ರಶ್ನೆಯನ್ನು ಆರಿಸಿ',
         loginQuestionLabel: 'ನೋಂದಾಯಿಸಿದ ಭದ್ರತಾ ಪ್ರಶ್ನೆ',
+        selectQuestionLabel: 'ನೀವು ನೋಂದಾಯಿಸಿದ ಭದ್ರತಾ ಪ್ರಶ್ನೆಯನ್ನು ಆರಿಸಿ',
         answerLabel: 'ನಿಮ್ಮ ವೈಯಕ್ತಿಕ ಉತ್ತರ',
         answerPlaceholder: 'ಉದಾ: ಮಂಡ್ಯ ಅಥವಾ ಭತ್ತ',
         loginAnswerPlaceholder: 'ನಿಮ್ಮ ಉತ್ತರವನ್ನು ನಮೂದಿಸಿ',
@@ -1387,6 +1405,8 @@ export const UI_TRANSLATIONS = {
         `ಧ್ವನಿ ಗುರುತಿಸುವ ಭಾಷೆ: ${nativeName} (${locale})`,
       districtClaimNote:
         'ಬ್ರೌಸರ್ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಭಾಷಾ ಮಟ್ಟದಲ್ಲಿ (${locale}) ಕೆಲಸ ಮಾಡುತ್ತದೆ; ಪ್ರಾದೇಶಿಕ ಪದಗಳನ್ನು ಪ್ರತ್ಯೇಕ ನಿಘಂಟಿನಿಂದ ಅರ್ಥೈಸಲಾಗುತ್ತದೆ.',
+      speechPrivacyNote:
+        'ಧ್ವನಿ ಇನ್‌ಪುಟ್ ನಿಮ್ಮ ಬ್ರೌಸರ್‌ನ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಸೇವೆಯನ್ನು ಬಳಸುತ್ತದೆ, ಅದು ಮೈಕ್ರೊಫೋನ್ ಆಡಿಯೊವನ್ನು ಬ್ರೌಸರ್‌ನ ಧ್ವನಿ ಸೇವೆಯ ಮೂಲಕ ಸಂಸ್ಕರಿಸಬಹುದು. ಬೇಕಾದರೆ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಬಹುದು.',
       errors: {
         PERMISSION_DENIED:
           'ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿ ನೀಡಿ. ಬ್ರೌಸರ್ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅನುಮತಿಸಿ.',
@@ -1753,10 +1773,13 @@ export const UI_TRANSLATIONS = {
         legacyDismissBtn: 'പിന്നീട്',
         setupSuccessBanner: '4 അക്ക PIN സജ്ജമാക്കി! അടുത്ത തവണ നിങ്ങളുടെ കർഷക ഐഡിയും 4 അക്ക PIN ഉം ഉപയോഗിച്ച് ലോഗിൻ ചെയ്യാം.',
         cancelBtn: 'റദ്ദാക്കുക',
+        legacyLoginToggleBtn: 'PIN ഇല്ലാത്ത പഴയ അക്കൗണ്ടാണോ? സുരക്ഷാ ചോദ്യം വഴി ലോഗിൻ ചെയ്യുക',
+        usePinLoginBtn: 'പകരം 4 അക്ക PIN ഉപയോഗിച്ച് ലോഗിൻ ചെയ്യുക',
       },
       security: {
         questionLabel: 'നിങ്ങളുടെ സുരക്ഷാ ചോദ്യം തിരഞ്ഞെടുക്കുക',
         loginQuestionLabel: 'രജിസ്റ്റർ ചെയ്ത സുരക്ഷാ ചോദ്യം',
+        selectQuestionLabel: 'നിങ്ങൾ രജിസ്റ്റർ ചെയ്ത സുരക്ഷാ ചോദ്യം തിരഞ്ഞെടുക്കുക',
         answerLabel: 'നിങ്ങളുടെ ഉത്തരം',
         answerPlaceholder: 'ഉദാ: പാലക്കാട് അല്ലെങ്കിൽ നെല്ല്',
         loginAnswerPlaceholder: 'നിങ്ങളുടെ ഉത്തരം നൽകുക',
@@ -1795,6 +1818,8 @@ export const UI_TRANSLATIONS = {
         `ശബ്ദ തിരിച്ചറിയൽ ഭാഷ: ${nativeName} (${locale})`,
       districtClaimNote:
         'ബ്രൗസർ ശബ്ദ തിരിച്ചറിയൽ ഭാഷാ തലത്തിലാണ് (${locale}) പ്രവർത്തിക്കുന്നത്; പ്രാദേശിക പദങ്ങൾ പ്രത്യേക നിഘണ്ടു വഴി മനസ്സിലാക്കുന്നു.',
+      speechPrivacyNote:
+        'വോയ്സ് ഇൻപുട്ട് നിങ്ങളുടെ ബ്രൗസറിന്റെ സ്പീച്ച് റെക്കഗ്നിഷൻ ഉപയോഗിക്കുന്നു; ഇത് മൈക്രോഫോൺ ഓഡിയോ ബ്രൗസറിന്റെ സ്പീച്ച് സേവനം വഴി പ്രോസസ്സ് ചെയ്തേക്കാം. ആവശ്യമെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യാവുന്നതാണ്.',
       errors: {
         PERMISSION_DENIED:
           'മൈക്രോഫോൺ അനുമതി നൽകുക. ബ്രൗസർ സെറ്റിംഗ്സിൽ അനുമതി കൊടുക്കുക.',

@@ -22,6 +22,7 @@ import {
   logMigrationRecord,
   closeDatabaseConnections,
 } from '../db/postgres.js';
+import { maskIdentifier, redactSensitiveLogText } from '../auth/serverCrypto.js';
 
 export async function runMigration({ records = [], dryRun = false } = {}) {
   const summary = {
@@ -45,11 +46,12 @@ export async function runMigration({ records = [], dryRun = false } = {}) {
     const cleanId = String(rythuId).trim();
 
     try {
+      const maskedId = maskIdentifier(cleanId);
       // 1. Duplicate check (idempotent)
       const exists = await checkRythuIdExists(cleanId);
       if (exists) {
         summary.skipped++;
-        console.log(`[Migration] Skipped farmer ${cleanId}: Already exists in PostgreSQL.`);
+        console.log(`[Migration] Skipped farmer ${maskedId}: Already exists in PostgreSQL.`);
         if (!dryRun) {
           await logMigrationRecord('mongodb', cleanId, 'SKIPPED_DUPLICATE', { reason: 'Already exists' });
         }
@@ -58,7 +60,7 @@ export async function runMigration({ records = [], dryRun = false } = {}) {
 
       if (dryRun) {
         summary.migrated++;
-        console.log(`[Migration] [DRY RUN] Would migrate farmer ${cleanId} (${record.farmerName || 'unnamed'})`);
+        console.log(`[Migration] [DRY RUN] Would migrate farmer ${maskedId} ([REDACTED])`);
         continue;
       }
 
@@ -110,13 +112,14 @@ export async function runMigration({ records = [], dryRun = false } = {}) {
       });
 
       summary.migrated++;
-      console.log(`[Migration] Successfully migrated farmer ${cleanId} with ${notes.length} notes, ${history.length} history items.`);
+      console.log(`[Migration] Successfully migrated farmer ${maskedId} with ${notes.length} notes, ${history.length} history items.`);
     } catch (err) {
+      const safeErrMsg = redactSensitiveLogText(err?.message);
       summary.failed++;
-      summary.errors.push({ id: cleanId, reason: err.message });
-      console.error(`[Migration] Error migrating farmer ${cleanId}:`, err.message);
+      summary.errors.push({ id: maskIdentifier(cleanId), reason: safeErrMsg });
+      console.error(`[Migration] Error migrating farmer ${maskIdentifier(cleanId)}:`, safeErrMsg);
       if (!dryRun) {
-        await logMigrationRecord('mongodb', cleanId, 'FAILED', { error: err.message });
+        await logMigrationRecord('mongodb', cleanId, 'FAILED', { error: safeErrMsg });
       }
     }
   }

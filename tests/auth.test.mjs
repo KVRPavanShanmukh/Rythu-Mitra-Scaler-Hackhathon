@@ -411,3 +411,40 @@ test('11. All 5 languages provide complete 4-digit PIN auth translations', () =>
     assert.ok(setup.pin.signupSuccessNotice('48291').includes('48291'));
   }
 });
+
+test('12. Non-disclosing recovery/question contract and PII redaction helpers', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const {
+    maskIdentifier,
+    redactSupabaseUrl,
+    redactSensitiveLogText,
+    toPublicFarmerProfile,
+  } = await import('../server/auth/serverCrypto.js');
+
+  assert.equal(maskIdentifier('48291'), '***91');
+  assert.equal(redactSupabaseUrl('https://proj1234.supabase.co'), 'https://<redacted>.supabase.co');
+  assert.equal(
+    redactSensitiveLogText('err for p@example.com aadhaar 1234-5678-9012 +91 9876543210'),
+    'err for p***@example.com aadhaar ********<aadhaar> <phone-redacted>'
+  );
+  const pub = toPublicFarmerProfile({ dbId: 'secret-uuid', rythuId: '48291', farmerName: 'Rao' });
+  assert.equal(pub.dbId, undefined);
+  assert.equal(pub.rythuId, '48291');
+
+  const root = process.cwd();
+  const authHandlerSource = fs.readFileSync(path.join(root, 'server/auth/authHandler.js'), 'utf8');
+  // handleGetQuestion must never query/leak hasPin, securityQuestion, languageId, authMethod, or 404
+  const getQBlock = authHandlerSource.slice(
+    authHandlerSource.indexOf('export async function handleGetQuestion'),
+    authHandlerSource.indexOf('export async function handleLogin')
+  );
+  assert.equal(/404|NOT_FOUND|hasPin|securityQuestion|languageId|authMethod/.test(getQBlock), false);
+  assert.match(getQBlock, /requiresVerification:\s*true/);
+
+  // UI supports PIN + security-question login and PIN recovery without server-disclosed question
+  const setupScreenSource = fs.readFileSync(path.join(root, 'src/components/FarmerSetupScreen.jsx'), 'utf8');
+  assert.match(setupScreenSource, /id="login-security-question"/);
+  assert.match(setupScreenSource, /id="reset-security-question"/);
+  assert.match(setupScreenSource, /legacyLoginToggleBtn/);
+});

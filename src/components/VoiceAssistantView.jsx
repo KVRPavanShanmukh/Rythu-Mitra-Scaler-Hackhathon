@@ -484,6 +484,12 @@ export function VoiceAssistantView({
               </span>
             </div>
 
+            {isSpeechSupported && t.mic.speechPrivacyNote && (
+              <p className="text-[11px] leading-relaxed text-[#4B6855]">
+                {t.mic.speechPrivacyNote}
+              </p>
+            )}
+
             <RecordingStatus
               languageId={languageId}
               isListening={isListening}

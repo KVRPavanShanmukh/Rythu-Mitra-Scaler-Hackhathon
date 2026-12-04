@@ -256,3 +256,53 @@ export function extractBearerToken(authHeader) {
   const match = authHeader.match(/^Bearer\s+([A-Fa-f0-9]{64})$/i);
   return match ? match[1] : null;
 }
+
+/**
+ * Masks an identifier (e.g., Farmer ID) so only the trailing characters remain visible in logs.
+ */
+export function maskIdentifier(value, visibleTail = 2) {
+  const str = String(value || '').trim();
+  if (!str) return '';
+  if (str.length <= visibleTail) return '*'.repeat(str.length);
+  return `${'*'.repeat(str.length - visibleTail)}${str.slice(-visibleTail)}`;
+}
+
+/**
+ * Redacts the Supabase project reference subdomain when logging connection status.
+ */
+export function redactSupabaseUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname.endsWith('.supabase.co')) {
+      return `${parsed.protocol}//<redacted>.supabase.co`;
+    }
+    return `${parsed.protocol}//${parsed.hostname}`;
+  } catch {
+    return '<redacted-url>';
+  }
+}
+
+/**
+ * Redacts credentials, tokens, emails, phone numbers, Aadhaar, and PAN patterns from server log strings.
+ */
+export function redactSensitiveLogText(input) {
+  if (!input) return '';
+  return String(input)
+    .replace(/:\/\/[^@\s]+@/g, '://<credentials>@')
+    .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}/gi, 'Bearer <redacted>')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+)?\b/g, '<jwt-redacted>')
+    .replace(/\b([a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b/g, '$1***@$2')
+    .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, '********<aadhaar>')
+    .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, '<pan-redacted>')
+    .replace(/(?<!1800[\s-]?)(?:\+91[\s-]?)?\b[6-9]\d{9}\b/g, '<phone-redacted>');
+}
+
+/**
+ * Strips internal database primary keys before returning a farmer record in HTTP responses.
+ */
+export function toPublicFarmerProfile(farmer) {
+  if (!farmer || typeof farmer !== 'object') return farmer;
+  const { dbId: _internalUuid, ...publicFields } = farmer;
+  return publicFields;
+}

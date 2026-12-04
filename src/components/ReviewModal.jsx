@@ -13,7 +13,7 @@ import {
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { getLanguageConfig } from '../services/i18n/languageConfig';
 import { getTranslations } from '../services/i18n/translations';
-import { formatLocalizedTimestamp } from '../utils/storage';
+import { formatLocalizedTimestamp, maskFarmerId } from '../utils/storage';
 
 /**
  * Interactive Review Modal allowing users to review Rythu Mitra in all forms:
@@ -351,7 +351,7 @@ export function ReviewModal({
                           </span>
                           {rev.farmerId && (
                             <span className="rounded-full border border-[#D7E8DA] bg-[#F7FBF8] px-2.5 py-0.5 text-xs font-semibold text-[#4B6855]">
-                              {tr.farmerIdLabel}: {rev.farmerId}
+                              {tr.farmerIdLabel}: {maskFarmerId(rev.farmerId)}
                             </span>
                           )}
                         </div>

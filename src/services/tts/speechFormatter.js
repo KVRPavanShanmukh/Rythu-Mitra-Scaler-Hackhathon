@@ -62,13 +62,68 @@ export function prepareSpeechText(rawText, languageId = 'en') {
 }
 
 /**
+ * Masks sensitive personal PII (Aadhaar, PAN, emails, personal mobile numbers, bank account numbers)
+ * before speech text is sent to external TTS services or stored in cache keys, while preserving
+ * official agricultural/toll-free helplines such as 1800-180-1551 and 14447.
+ */
+export function maskPiiForExternalSpeech(rawText) {
+  if (!rawText) return '';
+
+  // 1. Temporarily protect official toll-free helplines (e.g. 1800-180-1551, 1800 180 1551, 18001801551)
+  const protectedHelplines = [];
+  let text = String(rawText).replace(
+    /\b1800(?:[\s-]?\d{3,4}){2}\b/g,
+    (match) => {
+      const token = `__RM_HELPLINE_${protectedHelplines.length}__`;
+      protectedHelplines.push(match);
+      return token;
+    }
+  );
+
+  // 2. Emails, PAN (upper or lowercase), and +91 Indian phone numbers
+  text = text
+    .replace(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, 'email address')
+    .replace(/\b[a-zA-Z]{5}\d{4}[a-zA-Z]\b/g, 'personal ID')
+    .replace(/(?<!\d)\+91[\s-]?[6-9]\d{4}[\s-]?\d{5}(?![\d-])/g, 'phone number');
+
+  // 3. Separated bank account numbers (9-18 digits across groups) & 12-digit 4-4-4 Aadhaar
+  text = text
+    .replace(/(?<!\d)\d{2,6}(?:[\s-]\d{2,6}){2,5}(?!\d)/g, (match) => {
+      const digits = match.replace(/\D/g, '');
+      if (/^\d{4}[\s-]\d{4}[\s-]\d{4}$/.test(match)) {
+        return 'identification number';
+      }
+      if (digits.length >= 9 && digits.length <= 18) {
+        return 'account number';
+      }
+      return match;
+    })
+    .replace(/(?<!\d)\d{13,18}(?!\d)/g, 'account number');
+
+  // 4. Contiguous/remaining Aadhaar (12 digits) & 11-digit contiguous account numbers
+  text = text
+    .replace(/(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?![\d-])/g, 'identification number')
+    .replace(/(?<!\d)\d{11}(?!\d)/g, 'account number');
+
+  // 5. Remaining 10-digit Indian phone numbers (with optional 91 prefix or 5-5 separator)
+  text = text.replace(/(?<!\d)(?:91[\s-])?[6-9]\d{4}[\s-]?\d{5}(?![\d-])/g, 'phone number');
+
+  // 6. Restore protected official helplines
+  for (let i = 0; i < protectedHelplines.length; i += 1) {
+    text = text.replace(`__RM_HELPLINE_${i}__`, protectedHelplines[i]);
+  }
+
+  return text;
+}
+
+/**
  * Strips URLs, portal domain parentheticals, internal turn/conversation IDs, markdown blocks,
  * and raw UI prompts so only clean conversational facts and warnings remain for speech.
  */
 export function sanitizeForSpokenOutput(rawText) {
   if (!rawText) return '';
 
-  const withoutUrlsOrArtifacts = String(rawText)
+  const withoutUrlsOrArtifacts = maskPiiForExternalSpeech(String(rawText))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/\bwww\.\S+/gi, '')

@@ -1,4 +1,5 @@
 import { normalizeLanguageId } from '../../src/services/i18n/languageConfig.js';
+import { maskPiiForExternalSpeech } from '../../src/services/tts/speechFormatter.js';
 import {
   normalizeProviderKey,
   TTS_PROVIDER_IDS,
@@ -218,7 +219,7 @@ export function buildServerAudioCacheKey({
   text,
   env = process.env,
 }) {
-  const cleanText = String(text || '').trim().slice(0, MAX_TEXT_LENGTH);
+  const cleanText = maskPiiForExternalSpeech(String(text || '').trim().slice(0, MAX_TEXT_LENGTH)).trim();
   if (candidateKey === TTS_PROVIDER_IDS.SARVAM) {
     const spec = resolveSarvamLanguageSpec(languageId, env);
     const settings = resolveSarvamRequestSettings(env, { rate });
@@ -267,7 +268,10 @@ export async function synthesizeWithProviderManager(
     adapters = {},
   } = {}
 ) {
-  const cleanInput = typeof text === 'string' ? text.trim().slice(0, MAX_TEXT_LENGTH) : '';
+  const cleanInput =
+    typeof text === 'string'
+      ? maskPiiForExternalSpeech(text.trim().slice(0, MAX_TEXT_LENGTH)).trim()
+      : '';
   if (!cleanInput) {
     throw createProviderError('Text is required', 'INVALID_INPUT', 400, false);
   }

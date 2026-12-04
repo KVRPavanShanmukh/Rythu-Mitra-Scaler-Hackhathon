@@ -135,12 +135,18 @@ export async function getSecurityQuestionFromServer(rythuId) {
   });
 }
 
-export async function authenticateFarmerDb({ rythuId, pin = '', securityAnswer = '' } = {}) {
+export async function authenticateFarmerDb({
+  rythuId,
+  pin = '',
+  securityQuestionKey = '',
+  securityAnswer = '',
+} = {}) {
   const data = await apiFetch('/auth/login', {
     method: 'POST',
     body: {
       rythuId: (rythuId || '').trim(),
       pin: typeof pin === 'string' ? pin.trim() : '',
+      securityQuestionKey: typeof securityQuestionKey === 'string' ? securityQuestionKey.trim() : '',
       securityAnswer,
     },
   });
@@ -159,6 +165,7 @@ export async function setupFarmerPinDb({ pin, confirmPin, reenteredPin } = {}) {
 
 export async function resetFarmerPinDb({
   rythuId,
+  securityQuestionKey = '',
   securityAnswer,
   pin,
   confirmPin,
@@ -168,6 +175,7 @@ export async function resetFarmerPinDb({
     method: 'POST',
     body: {
       rythuId: (rythuId || '').trim(),
+      securityQuestionKey: typeof securityQuestionKey === 'string' ? securityQuestionKey.trim() : '',
       securityAnswer,
       pin,
       confirmPin,

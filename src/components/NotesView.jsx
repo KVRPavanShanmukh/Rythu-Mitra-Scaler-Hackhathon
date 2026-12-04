@@ -153,6 +153,12 @@ export function NotesView({
           )}
         </div>
 
+        {isVoiceNoteSupported && t.mic.speechPrivacyNote && (
+          <p className="mb-3 text-[11px] leading-relaxed text-[#4B6855]">
+            {t.mic.speechPrivacyNote}
+          </p>
+        )}
+
         <div className="mb-3 flex flex-wrap gap-2">
           {cropOptions.map((crop) => (
             <button

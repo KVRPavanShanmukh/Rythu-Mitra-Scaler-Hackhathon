@@ -1,14 +1,18 @@
 import { getLanguageConfig, normalizeLanguageId } from '../services/i18n/languageConfig.js';
 import { getTranslations } from '../services/i18n/translations.js';
+import { maskPiiForExternalSpeech } from '../services/tts/speechFormatter.js';
 
 const HISTORY_STORAGE_KEY = 'rythu_mitra_history_v1';
 const NOTES_STORAGE_KEY = 'rythu_mitra_notes_v1';
 const REVIEWS_STORAGE_KEY = 'rythu_mitra_reviews_v1';
 
+const ACTIVE_CONV_PREFIX = 'rythu_mitra_active_conv_';
+const trackedActiveConvKeys = new Set();
+
 export function getSavedActiveConversationId(farmerId) {
   if (!farmerId) return '';
   try {
-    return localStorage.getItem(`rythu_mitra_active_conv_${farmerId}`) || '';
+    return localStorage.getItem(`${ACTIVE_CONV_PREFIX}${farmerId}`) || '';
   } catch {
     return '';
   }
@@ -16,14 +20,46 @@ export function getSavedActiveConversationId(farmerId) {
 
 export function setSavedActiveConversationId(farmerId, conversationId) {
   if (!farmerId) return;
+  const key = `${ACTIVE_CONV_PREFIX}${farmerId}`;
   try {
     if (conversationId) {
-      localStorage.setItem(`rythu_mitra_active_conv_${farmerId}`, conversationId);
+      trackedActiveConvKeys.add(key);
+      localStorage.setItem(key, conversationId);
     } else {
-      localStorage.removeItem(`rythu_mitra_active_conv_${farmerId}`);
+      trackedActiveConvKeys.delete(key);
+      localStorage.removeItem(key);
     }
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+/**
+ * Removes all active-conversation pointer keys (including stale keys from prior sessions) on logout.
+ */
+export function clearAllActiveConversationKeys() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const keysToRemove = new Set(trackedActiveConvKeys);
+    if (typeof localStorage.key === 'function' && Number.isFinite(localStorage.length)) {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(ACTIVE_CONV_PREFIX)) {
+          keysToRemove.add(k);
+        }
+      }
+    }
+    for (const k of Object.keys(localStorage)) {
+      if (k && k.startsWith(ACTIVE_CONV_PREFIX)) {
+        keysToRemove.add(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+    trackedActiveConvKeys.clear();
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -266,13 +302,85 @@ export function formatTeluguTimestamp(isoString) {
   return formatLocalizedTimestamp(isoString, 'te');
 }
 
+/**
+ * Masks a Farmer ID for shared-device UI/storage contexts (e.g., "48291" -> "•••91").
+ */
+export function maskFarmerId(farmerId) {
+  const clean = typeof farmerId === 'string' ? farmerId.trim() : '';
+  if (!clean) return '';
+  if (/^•+\d{1,2}$/.test(clean)) return clean;
+  if (clean.length <= 2) return '••';
+  return `${'•'.repeat(clean.length - 2)}${clean.slice(-2)}`;
+}
+
+function sanitizeReviewRecord(record) {
+  if (!record || typeof record !== 'object') return record;
+  let changed = false;
+
+  const next = { ...record };
+  if (typeof record.farmerId === 'string' && record.farmerId.trim()) {
+    const masked = maskFarmerId(record.farmerId);
+    if (masked !== record.farmerId) {
+      next.farmerId = masked;
+      changed = true;
+    }
+  }
+  if (typeof record.improvements === 'string' && record.improvements) {
+    const cleanImp = maskPiiForExternalSpeech(record.improvements);
+    if (cleanImp !== record.improvements) {
+      next.improvements = cleanImp;
+      changed = true;
+    }
+  }
+  if (typeof record.suggestions === 'string' && record.suggestions) {
+    const cleanSug = maskPiiForExternalSpeech(record.suggestions);
+    if (cleanSug !== record.suggestions) {
+      next.suggestions = cleanSug;
+      changed = true;
+    }
+  }
+  if (record.featureFeedback && typeof record.featureFeedback === 'object') {
+    const cleanMap = {};
+    let mapChanged = false;
+    for (const [k, v] of Object.entries(record.featureFeedback)) {
+      if (typeof v === 'string') {
+        const cleanV = maskPiiForExternalSpeech(v);
+        if (cleanV !== v) mapChanged = true;
+        cleanMap[k] = cleanV;
+      } else {
+        cleanMap[k] = v;
+      }
+    }
+    if (mapChanged) {
+      next.featureFeedback = cleanMap;
+      changed = true;
+    }
+  }
+
+  return { record: next, changed };
+}
+
 export function loadReviews() {
   try {
     if (typeof localStorage === 'undefined') return [];
     const raw = localStorage.getItem(REVIEWS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    let needsPersist = false;
+    const sanitized = parsed.map((item) => {
+      const res = sanitizeReviewRecord(item);
+      if (res?.changed) needsPersist = true;
+      return res?.record ?? item;
+    });
+    if (needsPersist) {
+      try {
+        localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(sanitized));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    return sanitized;
   } catch {
     return [];
   }
@@ -295,7 +403,7 @@ export function saveReview(reviewInput) {
     for (const [key, value] of Object.entries(reviewInput.featureFeedback)) {
       const trimmed = typeof value === 'string' ? value.trim() : '';
       if (trimmed) {
-        cleanFeatureFeedback[key] = trimmed;
+        cleanFeatureFeedback[key] = maskPiiForExternalSpeech(trimmed);
       }
     }
   }
@@ -304,10 +412,7 @@ export function saveReview(reviewInput) {
     id:
       reviewInput.id ||
       `rev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    farmerId:
-      typeof reviewInput.farmerId === 'string'
-        ? reviewInput.farmerId.trim()
-        : '',
+    farmerId: maskFarmerId(reviewInput.farmerId),
     languageId: normalizeLanguageId(reviewInput.languageId || 'en'),
     screenContext:
       typeof reviewInput.screenContext === 'string'
@@ -317,11 +422,11 @@ export function saveReview(reviewInput) {
     rating: clampedRating,
     improvements:
       typeof reviewInput.improvements === 'string'
-        ? reviewInput.improvements.trim()
+        ? maskPiiForExternalSpeech(reviewInput.improvements.trim())
         : '',
     suggestions:
       typeof reviewInput.suggestions === 'string'
-        ? reviewInput.suggestions.trim()
+        ? maskPiiForExternalSpeech(reviewInput.suggestions.trim())
         : '',
     createdAt: reviewInput.createdAt || new Date().toISOString(),
   };

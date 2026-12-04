@@ -8,6 +8,7 @@
  * - Reports real request latency & fallback status cleanly to callers.
  */
 
+import { maskPiiForExternalSpeech } from './speechFormatter.js';
 import { lockVoiceConfiguration, normalizeProviderKey } from './voiceRegistry.js';
 
 const MAX_BLOB_CACHE = 80;
@@ -25,7 +26,7 @@ export function createNeuralTtsProvider() {
       lockedVoice.languageId,
       lockedVoice.voiceName,
       `style=${segment.style || ''},rate=${segment.neuralRate},pitch=${segment.neuralPitch},pace=${segment.sarvamPace || ''}`,
-      segment.text,
+      maskPiiForExternalSpeech(segment.text),
     ].join('|');
 
   const fetchAudioPayload = async (
@@ -55,8 +56,9 @@ export function createNeuralTtsProvider() {
 
     const requestPromise = (async () => {
       try {
+        const sanitizedText = maskPiiForExternalSpeech(segment.text);
         const payloadBody = {
-          text: segment.text,
+          text: sanitizedText,
           languageId: lockedVoice.languageId,
           locale: lockedVoice.locale,
           voice: lockedVoice.voiceName,

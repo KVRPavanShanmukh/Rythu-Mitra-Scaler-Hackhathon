@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
+import { redactSensitiveLogText, redactSupabaseUrl } from '../auth/serverCrypto.js';
 
 // Auto-load root .env in Node runtime if present
 if (typeof process !== 'undefined' && typeof process.loadEnvFile === 'function') {
@@ -68,7 +69,7 @@ export function getDbClient(env = process.env) {
       });
 
       globalThis._rythuPgPool.on('error', (err) => {
-        console.error('[Rythu Mitra DB] Unexpected error on idle client:', err.message);
+        console.error('[Rythu Mitra DB] Unexpected error on idle client:', redactSensitiveLogText(err?.message));
       });
     }
     _pool = globalThis._rythuPgPool;
@@ -147,7 +148,7 @@ export async function connectAndInitialize(env = process.env) {
       }
       throw error;
     }
-    console.log('[Rythu Mitra DB] Connected to Supabase PostgREST API:', env.SUPABASE_URL);
+    console.log('[Rythu Mitra DB] Connected to Supabase PostgREST API:', redactSupabaseUrl(env.SUPABASE_URL));
     return client;
   }
 
@@ -482,19 +483,25 @@ export async function updateFarmerProfile(rythuId, updates) {
 export async function recordFailedAttempt(rythuId, maxAttempts = 5, lockoutMs = 120000) {
   const { type, client } = getDbClient();
   const cleanId = (rythuId || '').trim();
-
-  const farmer = await findFarmerByRythuId(cleanId, { selectSensitive: true });
-  if (!farmer) return;
-
-  const nextAttempts = (farmer.authAttempts || 0) + 1;
-  const lockedUntil = nextAttempts >= maxAttempts ? new Date(Date.now() + lockoutMs) : null;
+  if (!cleanId) return;
 
   if (type === 'pg') {
     await client.query(
-      'UPDATE farmers SET auth_attempts = $1, locked_until = $2 WHERE rythu_id = $3',
-      [nextAttempts, lockedUntil, cleanId]
+      `UPDATE farmers
+       SET auth_attempts = COALESCE(auth_attempts, 0) + 1,
+           locked_until = CASE
+             WHEN COALESCE(auth_attempts, 0) + 1 >= $1
+               THEN NOW() + ($2 * INTERVAL '1 millisecond')
+             ELSE locked_until
+           END
+       WHERE rythu_id = $3`,
+      [maxAttempts, lockoutMs, cleanId]
     );
   } else if (type === 'supabase') {
+    const farmer = await findFarmerByRythuId(cleanId, { selectSensitive: true });
+    if (!farmer) return;
+    const nextAttempts = (farmer.authAttempts || 0) + 1;
+    const lockedUntil = nextAttempts >= maxAttempts ? new Date(Date.now() + lockoutMs) : null;
     await client
       .from('farmers')
       .update({ auth_attempts: nextAttempts, locked_until: lockedUntil?.toISOString() || null })
@@ -597,6 +604,36 @@ export async function revokeDbSession(rawToken) {
     await client.query('UPDATE farmer_sessions SET revoked_at = NOW() WHERE token_hash = $1', [tokenHash]);
   } else if (type === 'supabase') {
     await client.from('farmer_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', tokenHash);
+  }
+}
+
+export async function revokeAllFarmerSessions(farmerDbId, { exceptRawToken = null } = {}) {
+  if (!farmerDbId) return;
+  const { type, client } = getDbClient();
+  const exceptHash = exceptRawToken ? hashSessionToken(exceptRawToken) : null;
+
+  if (type === 'pg') {
+    if (exceptHash) {
+      await client.query(
+        'UPDATE farmer_sessions SET revoked_at = NOW() WHERE farmer_id = $1 AND revoked_at IS NULL AND token_hash <> $2',
+        [farmerDbId, exceptHash]
+      );
+    } else {
+      await client.query(
+        'UPDATE farmer_sessions SET revoked_at = NOW() WHERE farmer_id = $1 AND revoked_at IS NULL',
+        [farmerDbId]
+      );
+    }
+  } else if (type === 'supabase') {
+    let query = client
+      .from('farmer_sessions')
+      .update({ revoked_at: new Date().toISOString() })
+      .eq('farmer_id', farmerDbId)
+      .is('revoked_at', null);
+    if (exceptHash) {
+      query = query.neq('token_hash', exceptHash);
+    }
+    await query;
   }
 }
 
@@ -725,7 +762,7 @@ export async function logMigrationRecord(sourceType, recordId, status, details =
       });
     }
   } catch (err) {
-    console.warn('[Rythu Mitra Migration] Could not log migration audit record:', err.message);
+    console.warn('[Rythu Mitra Migration] Could not log migration audit record:', redactSensitiveLogText(err?.message));
   }
 }
 

@@ -85,10 +85,12 @@ export function FarmerSetupScreen({
   const [showLoginPin, setShowLoginPin] = useState(false);
 
   // Legacy fallback / security answer
+  const [verifyWithQuestion, setVerifyWithQuestion] = useState(false);
   const [loginQuestionId, setLoginQuestionId] = useState(SECURITY_QUESTIONS[0].id);
   const [loginAnswer, setLoginAnswer] = useState('');
 
   // Forgot PIN recovery
+  const [resetQuestionId, setResetQuestionId] = useState(SECURITY_QUESTIONS[0].id);
   const [resetAnswer, setResetAnswer] = useState('');
   const [resetPin, setResetPin] = useState('');
   const [resetConfirmPin, setResetConfirmPin] = useState('');
@@ -116,10 +118,9 @@ export function FarmerSetupScreen({
       setExistingId(pendingLoginNotice.rythuId);
       setFetchedQuestion({
         rythuId: pendingLoginNotice.rythuId,
-        hasPin: true,
-        authMethod: 'pin',
-        securityQuestion: pendingLoginNotice.securityQuestion || '',
+        requiresVerification: true,
       });
+      setVerifyWithQuestion(false);
       setLoginStep('verify');
       setLoginPin('');
       setLoginAnswer('');
@@ -202,8 +203,9 @@ export function FarmerSetupScreen({
     setIsFetchingQuestion(true);
     try {
       const result = await onLookupExistingStep1(existingId.trim());
-      if (result && (result.securityQuestion || result.hasPin)) {
+      if (result && (result.ok || result.requiresVerification || result.securityQuestion || result.hasPin)) {
         setFetchedQuestion(result);
+        setVerifyWithQuestion(false);
         setLoginPin('');
         setLoginAnswer('');
         setLoginStep('verify');
@@ -219,7 +221,7 @@ export function FarmerSetupScreen({
 
   const handleExistingSubmit = (e) => {
     e.preventDefault();
-    if (fetchedQuestion?.hasPin) {
+    if (!verifyWithQuestion) {
       onLookupExisting({
         farmerId: existingId,
         pin: loginPin,
@@ -229,6 +231,7 @@ export function FarmerSetupScreen({
     } else if (fetchedQuestion) {
       onLookupExisting({
         farmerId: existingId,
+        securityQuestionKey: loginQuestionId,
         securityAnswer: loginAnswer,
         useMongo: true,
         useDb: true,
@@ -247,6 +250,7 @@ export function FarmerSetupScreen({
   const handleResetLoginStep = () => {
     setLoginStep('id');
     setFetchedQuestion(null);
+    setVerifyWithQuestion(false);
     setFetchQuestionError('');
     setLoginPin('');
     setLoginAnswer('');
@@ -279,6 +283,7 @@ export function FarmerSetupScreen({
     try {
       await onResetPin({
         rythuId: existingId.trim(),
+        securityQuestionKey: resetQuestionId,
         securityAnswer: resetAnswer,
         pin: resetPin,
         confirmPin: resetConfirmPin,
@@ -289,6 +294,7 @@ export function FarmerSetupScreen({
       setResetConfirmPin('');
       setResetReenterPin('');
       setLoginPin('');
+      setVerifyWithQuestion(false);
       setResetSuccessMsg(t.setup.pin.resetPinSuccessNotice);
       setLoginStep('verify');
     } catch (err) {
@@ -298,7 +304,7 @@ export function FarmerSetupScreen({
     }
   };
 
-  const isPinLoginMode = Boolean(fetchedQuestion?.hasPin);
+  const isPinLoginMode = !verifyWithQuestion;
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F4F9F4] px-4 py-8 text-[#13301E]">
@@ -781,45 +787,52 @@ export function FarmerSetupScreen({
                         </div>
                       </div>
 
-                      {onResetPin && fetchedQuestion?.securityQuestion && (
+                      <div className="flex flex-col items-start gap-1.5">
+                        {onResetPin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetError('');
+                              setResetSuccessMsg('');
+                              setLoginStep('recover_pin');
+                            }}
+                            className="text-xs font-semibold text-[#1B7A3E] hover:underline"
+                          >
+                            {t.setup.pin.forgotPinBtn}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => {
-                            setResetError('');
-                            setResetSuccessMsg('');
-                            setLoginStep('recover_pin');
-                          }}
-                          className="text-xs font-semibold text-[#1B7A3E] hover:underline"
+                          onClick={() => setVerifyWithQuestion(true)}
+                          className="text-xs font-medium text-[#4B6855] hover:text-[#145E2F] hover:underline"
                         >
-                          {t.setup.pin.forgotPinBtn}
+                          {t.setup.pin.legacyLoginToggleBtn}
                         </button>
-                      )}
+                      </div>
                     </div>
                   ) : (
-                    /* Previous/Legacy farmer without PIN: Security Question & Answer */
+                    /* Previous/Legacy farmer without PIN: Select Security Question & Answer */
                     <>
                       <div>
-                        <label className="flex items-center gap-1.5 text-xs font-bold text-[#4B6855]">
+                        <label
+                          htmlFor="login-security-question"
+                          className="flex items-center gap-1.5 text-xs font-bold text-[#4B6855]"
+                        >
                           <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t.setup.security.loginQuestionLabel}
+                          <span>{t.setup.security.selectQuestionLabel || t.setup.security.loginQuestionLabel}</span>
                         </label>
-                        {fetchedQuestion ? (
-                          <p className="mt-1.5 rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3.5 py-2.5 text-sm font-semibold text-[#13301E]">
-                            {fetchedQuestion.securityQuestion}
-                          </p>
-                        ) : (
-                          <select
-                            value={loginQuestionId}
-                            onChange={(e) => setLoginQuestionId(e.target.value)}
-                            className="mt-1 w-full rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3 py-2.5 text-sm font-semibold text-[#13301E] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
-                          >
-                            {SECURITY_QUESTIONS.map((q) => (
-                              <option key={q.id} value={q.id}>
-                                {t.setup.security.questions[q.id]}
-                              </option>
-                            ))}
-                          </select>
-                        )}
+                        <select
+                          id="login-security-question"
+                          value={loginQuestionId}
+                          onChange={(e) => setLoginQuestionId(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3 py-2.5 text-sm font-semibold text-[#13301E] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
+                        >
+                          {SECURITY_QUESTIONS.map((q) => (
+                            <option key={q.id} value={q.id}>
+                              {t.setup.security.questions[q.id]}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div>
@@ -858,6 +871,13 @@ export function FarmerSetupScreen({
                             {t.setup.security.sameScriptHint}
                           </p>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setVerifyWithQuestion(false)}
+                          className="mt-2 text-xs font-semibold text-[#1B7A3E] hover:underline"
+                        >
+                          {t.setup.pin.usePinLoginBtn}
+                        </button>
                       </div>
                     </>
                   )}
@@ -885,12 +905,24 @@ export function FarmerSetupScreen({
                   </div>
 
                   <div>
-                    <p className="text-xs font-bold text-[#4B6855]">
-                      {t.setup.security.loginQuestionLabel}
-                    </p>
-                    <p className="mt-1 rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3 py-2 text-sm font-semibold text-[#13301E]">
-                      {fetchedQuestion?.securityQuestion}
-                    </p>
+                    <label
+                      htmlFor="reset-security-question"
+                      className="block text-xs font-bold text-[#4B6855]"
+                    >
+                      {t.setup.security.selectQuestionLabel || t.setup.security.loginQuestionLabel}
+                    </label>
+                    <select
+                      id="reset-security-question"
+                      value={resetQuestionId}
+                      onChange={(e) => setResetQuestionId(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#CBE2CF] bg-[#F8FCF9] px-3 py-2.5 text-sm font-semibold text-[#13301E] focus:border-[#1B7A3E] focus:bg-white focus:outline-none"
+                    >
+                      {SECURITY_QUESTIONS.map((q) => (
+                        <option key={q.id} value={q.id}>
+                          {t.setup.security.questions[q.id]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <input

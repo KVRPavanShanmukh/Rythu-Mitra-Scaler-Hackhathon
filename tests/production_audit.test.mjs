@@ -137,7 +137,7 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     // -------------------------------------------------------------------------
     // 2. Audit Point 4 & 5: Second Device Session (concurrent login & notes/history retrieval)
     // -------------------------------------------------------------------------
-    // Device 2 fetches auth metadata in original Telugu
+    // Device 2 checks ID step: endpoint must NOT disclose existence, PIN status, language, or question
     const dev2Question = await fetch(`${baseUrl}/api/auth/question`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -145,9 +145,35 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     });
     assert.equal(dev2Question.status, 200);
     const dev2QData = await dev2Question.json();
-    assert.equal(dev2QData.hasPin, true);
-    assert.equal(dev2QData.securityQuestion, 'మీ మొదటి పాఠశాల పేరు ఏమిటి?');
-    assert.equal(dev2QData.securityQuestionLanguage, 'te');
+    assert.equal(dev2QData.ok, true);
+    assert.equal(dev2QData.requiresVerification, true);
+    assert.equal(dev2QData.hasPin, undefined);
+    assert.equal(dev2QData.securityQuestion, undefined);
+    assert.equal(dev2QData.securityQuestionLanguage, undefined);
+    assert.equal(dev2QData.languageId, undefined);
+    assert.equal(dev2QData.authMethod, undefined);
+
+    // Valid-format non-existent Farmer ID must return identical non-disclosing 200 response
+    const missingIdQuestion = await fetch(`${baseUrl}/api/auth/question`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rythuId: '99998' }),
+    });
+    assert.equal(missingIdQuestion.status, 200);
+    const missingQData = await missingIdQuestion.json();
+    assert.deepEqual(Object.keys(missingQData).sort(), Object.keys(dev2QData).sort());
+    assert.equal(missingQData.ok, true);
+    assert.equal(missingQData.requiresVerification, true);
+
+    // Invalid-format Farmer ID must fail with 400 INVALID_ID
+    const invalidIdQuestion = await fetch(`${baseUrl}/api/auth/question`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rythuId: '12ab' }),
+    });
+    assert.equal(invalidIdQuestion.status, 400);
+    const invalidQData = await invalidIdQuestion.json();
+    assert.equal(invalidQData.code, 'INVALID_ID');
 
     // Device 2 logs in with valid 4-digit PIN
     const dev2Login = await fetch(`${baseUrl}/api/auth/login`, {
@@ -216,15 +242,10 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     const switchedData = await langSwitchRes.json();
     assert.equal(switchedData.farmer.languageId, 'en');
 
-    // Fetch security question again — MUST remain original Telugu
-    const recheckQ = await fetch(`${baseUrl}/api/auth/question`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rythuId: '10293' }),
-    });
-    const recheckQData = await recheckQ.json();
-    assert.equal(recheckQData.securityQuestion, 'మీ మొదటి పాఠశాల పేరు ఏమిటి?');
-    assert.equal(recheckQData.securityQuestionLanguage, 'te');
+    // Verify stored security question in DB remains original Telugu after UI language switch
+    const afterLangFarmer = await findFarmerByRythuId('10293');
+    assert.equal(afterLangFarmer.securityQuestion, 'మీ మొదటి పాఠశాల పేరు ఏమిటి?');
+    assert.equal(afterLangFarmer.securityQuestionLanguage, 'te');
 
     // -------------------------------------------------------------------------
     // 5. Audit Point 10: Persistent sessions in PostgreSQL survive restart
@@ -290,6 +311,7 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
       securityAnswerHash: await hashSecurityAnswer('Warangal'),
     });
 
+    // Non-disclosing step-1 check for legacy account as well
     const legacyLookup = await fetch(`${baseUrl}/api/auth/question`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -297,12 +319,13 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
     });
     assert.equal(legacyLookup.status, 200);
     const legacyLookupData = await legacyLookup.json();
-    assert.equal(legacyLookupData.hasPin, false);
+    assert.equal(legacyLookupData.hasPin, undefined);
+    assert.equal(legacyLookupData.securityQuestion, undefined);
 
     const legacyLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rythuId: '77661', securityAnswer: 'Warangal' }),
+      body: JSON.stringify({ rythuId: '77661', securityQuestionKey: 'village', securityAnswer: 'Warangal' }),
     });
     assert.equal(legacyLogin.status, 200);
     const legacyLoginData = await legacyLogin.json();
@@ -329,6 +352,21 @@ test('Production Readiness PostgreSQL / Supabase Audit Suite', async () => {
       body: JSON.stringify({ rythuId: '77661', pin: '0789' }),
     });
     assert.equal(upgradedLogin.status, 200);
+
+    // Uniform 401 error for wrong PIN vs non-existent Farmer ID (no enumeration via error text)
+    const wrongPinLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rythuId: '77661', pin: '9999' }),
+    });
+    const missingUserLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rythuId: '99998', pin: '9999' }),
+    });
+    assert.equal(wrongPinLogin.status, 401);
+    assert.equal(missingUserLogin.status, 401);
+    assert.deepEqual(await wrongPinLogin.json(), await missingUserLogin.json());
   } finally {
     await client.query("DELETE FROM farmers WHERE rythu_id IN ('10293', '10294', '10295', '88771', '77661')").catch(() => {});
     await new Promise((resolve) => server.close(resolve));

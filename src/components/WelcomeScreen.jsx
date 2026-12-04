@@ -68,6 +68,12 @@ export function WelcomeScreen({
             </span>
           </div>
 
+          {isSpeechSupported && t.mic.speechPrivacyNote && (
+            <p className="max-w-md text-[11px] leading-relaxed text-[#4B6855]">
+              {t.mic.speechPrivacyNote}
+            </p>
+          )}
+
           <RecordingStatus
             languageId={languageId}
             isListening={isListening}
